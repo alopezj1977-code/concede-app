@@ -220,10 +220,11 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
             tavily_configurada = False
         if not tavily_configurada:
             st.warning("Requiere configurar el secreto TAVILY_API_KEY en Streamlit. Si no está disponible, el Radar lo indicará sin simular búsquedas.")
-        batch_file = st.file_uploader("Carga CSV AA o VALIDAR", type=["csv"], key="radar_batch_csv")
-        if batch_file is not None:
+        batch_df = result_df if isinstance(result_df, pd.DataFrame) else None
+        if batch_df is None or batch_df.empty:
+            st.info("Ejecuta Motor V3 para alimentar la investigación. Radar utilizará el universo activo; no requiere volver a cargar el CSV.")
+        else:
             try:
-                batch_df, csv_encoding = _read_uploaded_csv(batch_file)
                 batch_cols = _company_columns(batch_df)
                 if not batch_cols.get("name"):
                     st.error("No identifiqué una columna de empresa/proveedor. Se aceptan bases AA/VALIDAR y exportaciones oficiales de Compras MX.")
@@ -231,8 +232,8 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     st.error("La exportación de Compras MX debe incluir RFC y Proveedor o contratista.")
                 else:
                     batch_kind = "Contratos / adjudicaciones de Compras MX" if batch_cols.get("kind") == "comprasmx_contracts" else "Directorio de empresas AA / VALIDAR"
-                    st.caption(f"Formato detectado: {batch_kind} · Codificación: {csv_encoding} · Registros leídos: {len(batch_df):,}.")
-                    st.caption("Se consolidan proveedores repetidos por RFC y se limita cada búsqueda a 20 empresas únicas.")
+                    st.caption(f"Universo activo de Motor V3 · {batch_kind} · Registros disponibles: {len(batch_df):,}.")
+                    st.caption("Se consolidan empresas repetidas por RFC y se limita cada búsqueda a 20 empresas únicas del resultado activo.")
                     unique_count = batch_df[batch_cols["name"]].astype(str).str.strip().replace("", pd.NA).dropna().nunique()
                     n = min(20, int(unique_count))
                     if n == 0:
@@ -283,7 +284,7 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     if st.session_state.get("radar_batch_summary"):
                         st.dataframe(pd.DataFrame(st.session_state["radar_batch_summary"]), use_container_width=True, hide_index=True)
             except Exception as exc:
-                st.error(f"No se pudo leer el CSV: {type(exc).__name__}: {exc}")
+                st.error(f"No se pudo preparar el universo activo de Motor V3: {type(exc).__name__}: {exc}")
 
     with tab_dossier:
         with connect(DB_PATH) as con:
