@@ -9,6 +9,7 @@ from radar_store import create_company, add_signal, review_signal, get_company_d
 from radar_logic import fetch_official_page, hypothesis_from_text
 from radar_batch import run_batch, RadarProviderError, RULE_VERSION as BATCH_RULE_VERSION
 import os
+from core import identify_columns
 
 # Streamlit secrets are not automatically exported as environment variables.
 # Load the private Neon URL into this process without printing it.
@@ -58,17 +59,31 @@ def _normalize_column(value):
 def _company_columns(df):
     aliases = {
         "id": ["id", "denue_id", "codigo del establecimiento"],
-        "name": ["nom_estab", "nombre establecimiento", "nombre", "empresa", "proveedor o contratista", "proveedor", "razon social", "raz_social"],
+        "name": ["nom_estab", "nombre establecimiento", "nombre del establecimiento", "nombre", "empresa", "establecimiento", "nombre comercial", "proveedor o contratista", "proveedor", "razon social", "raz_social"],
         "razon": ["raz_social", "razon social", "proveedor o contratista"],
         "rfc": ["rfc"],
-        "state": ["entidad", "estado", "entidad federativa"],
-        "municipality": ["municipio"],
+        "state": ["entidad", "entidad fuente", "entidad canonica", "estado", "entidad federativa"],
+        "municipality": ["municipio", "municipio fuente"],
         "activity": ["nombre_act", "actividad", "titulo del contrato", "titulo del expediente", "tipo de contratacion"],
         "contract_id": ["codigo del contrato", "numero de procedimiento", "codigo del expediente"],
         "contract_title": ["titulo del contrato", "titulo del expediente"],
     }
     norm = {_normalize_column(c): c for c in df.columns}
     found = {k: next((norm[_normalize_column(a)] for a in opts if _normalize_column(a) in norm), None) for k, opts in aliases.items()}
+    # Reuse the canonical Motor V3 mapping when DENUE headers differ from Radar aliases.
+    v3 = identify_columns(df)
+    if not found.get("id"):
+        found["id"] = v3.get("id")
+    if not found.get("name"):
+        found["name"] = v3.get("nom_estab") or v3.get("raz_social")
+    if not found.get("razon"):
+        found["razon"] = v3.get("raz_social")
+    if not found.get("activity"):
+        found["activity"] = v3.get("nombre_act")
+    if not found.get("state"):
+        found["state"] = v3.get("entidad")
+    if not found.get("municipality"):
+        found["municipality"] = v3.get("municipio")
     found["kind"] = "comprasmx_contracts" if found.get("rfc") and found.get("name") and found.get("contract_id") else "company_directory"
     return found
 
@@ -125,11 +140,24 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
         st.error("Radar no está habilitado: falta la conexión compartida DATABASE_URL de Neon. No se utilizará SQLite local en la aplicación.")
         st.stop()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    active_run_id = str((metrics or {}).get("run_id") or "SIN-CORRIDA")
     with connect(DB_PATH) as con:
-        company_count = con.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
-        signal_count = con.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
-        pending_count = con.execute("SELECT COUNT(*) FROM signals WHERE human_review_status='PENDIENTE'").fetchone()[0]
-    m1,m2,m3 = st.columns(3); m1.metric("Expedientes", company_count); m2.metric("Señales", signal_count); m3.metric("Pendientes de revisión", pending_count)
+        company_count = con.execute(
+            "SELECT COUNT(DISTINCT company_id) FROM signals WHERE run_id=? AND company_id IS NOT NULL",
+            (active_run_id,),
+        ).fetchone()[0]
+        signal_count = con.execute(
+            "SELECT COUNT(*) FROM signals WHERE run_id=?", (active_run_id,)
+        ).fetchone()[0]
+        pending_count = con.execute(
+            "SELECT COUNT(*) FROM signals WHERE run_id=? AND human_review_status='PENDIENTE'",
+            (active_run_id,),
+        ).fetchone()[0]
+    m1,m2,m3 = st.columns(3)
+    m1.metric("Expedientes con señales · corrida activa", company_count)
+    m2.metric("Señales · corrida activa", signal_count)
+    m3.metric("Pendientes · corrida activa", pending_count)
+    st.caption(f"Run_ID activo: {active_run_id}. El histórico de otras corridas se conserva por separado.")
     if os.getenv("DATABASE_URL", "").strip():
         st.caption("Persistencia activa: Neon PostgreSQL.")
     else:
@@ -290,10 +318,19 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                 st.error(f"No se pudo preparar el universo activo de Motor V3: {type(exc).__name__}: {exc}")
 
     with tab_dossier:
+        show_all_history = st.checkbox("Incluir expedientes de corridas anteriores", value=False, key="radar_show_all_history")
         with connect(DB_PATH) as con:
-            companies = con.execute("SELECT * FROM companies ORDER BY created_at DESC").fetchall()
+            if show_all_history:
+                companies = con.execute("SELECT * FROM companies ORDER BY created_at DESC").fetchall()
+            else:
+                companies = con.execute(
+                    """SELECT DISTINCT c.* FROM companies c
+                       INNER JOIN signals s ON s.company_id=c.company_id
+                       WHERE s.run_id=? ORDER BY c.created_at DESC""",
+                    (active_run_id,),
+                ).fetchall()
         if not companies:
-            st.info("Todavía no hay expedientes. Crea uno desde una empresa V3 o guarda una señal.")
+            st.info("Esta corrida todavía no tiene expedientes con señales. El histórico anterior permanece disponible al activar la opción de arriba.")
         else:
             options = {f"{c['display_name']} · {c['company_id'][:8]}": c['company_id'] for c in companies}
             chosen = st.selectbox("Expediente", list(options.keys()), key="radar_dossier_select")
@@ -328,8 +365,15 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
             else: st.info("Expediente creado sin señales. El resultado cero también queda registrado al consultar una fuente sin hallazgos.")
 
     with tab_review:
+        show_all_pending = st.checkbox("Incluir pendientes de corridas anteriores", value=False, key="radar_show_all_pending")
         with connect(DB_PATH) as con:
-            pending = con.execute("SELECT * FROM signals WHERE human_review_status='PENDIENTE' ORDER BY captured_at DESC").fetchall()
+            if show_all_pending:
+                pending = con.execute("SELECT * FROM signals WHERE human_review_status='PENDIENTE' ORDER BY captured_at DESC").fetchall()
+            else:
+                pending = con.execute(
+                    "SELECT * FROM signals WHERE run_id=? AND human_review_status='PENDIENTE' ORDER BY captured_at DESC",
+                    (active_run_id,),
+                ).fetchall()
         if not pending: st.info("No hay señales pendientes de revisión.")
         else:
             opts = {f"{s['title'][:90]} · {s['signal_id'][:8]}": s['signal_id'] for s in pending}
