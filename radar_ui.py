@@ -127,6 +127,10 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
         signal_count = con.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
         pending_count = con.execute("SELECT COUNT(*) FROM signals WHERE human_review_status='PENDIENTE'").fetchone()[0]
     m1,m2,m3 = st.columns(3); m1.metric("Expedientes", company_count); m2.metric("Señales", signal_count); m3.metric("Pendientes de revisión", pending_count)
+    if os.getenv("DATABASE_URL", "").strip():
+        st.caption("Persistencia activa: Neon PostgreSQL.")
+    else:
+        st.warning("Radar está usando SQLite local porque DATABASE_URL no está configurada. Los registros no se comparten ni deben considerarse persistencia de producción.")
     tab_radar, tab_batch, tab_dossier, tab_review = st.tabs(["🔎 Radar / nuevas señales", "⚡ Investigación por lote", "📁 Expediente digital", "🧾 Validación humana"])
 
     with tab_radar:
@@ -298,9 +302,11 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                 st.caption("Solo actualiza identificadores y ubicación del expediente seleccionado. No crea empresas, no cambia señales ni modifica Score o pipeline V3.")
                 denue_id_input = st.text_input("ID oficial DENUE", value=str(co.get("denue_id") or ""), key=f"denue_id_{cid}")
                 denue_clee_input = st.text_input("CLEE oficial", value=str(co.get("denue_clee") or ""), key=f"denue_clee_{cid}")
+                denue_state_code = st.text_input("Clave de entidad INEGI (01–32)", value=str(co.get("state_code") or ""), key=f"denue_state_{cid}")
+                denue_municipality = st.text_input("Municipio", value=str(co.get("municipality") or ""), key=f"denue_municipality_{cid}")
                 if st.button("Validar y vincular DENUE", key=f"link_denue_{cid}"):
                     try:
-                        link_company_denue(DB_PATH, cid, denue_id_input, denue_clee_input, state_code="19", municipality="Apodaca")
+                        link_company_denue(DB_PATH, cid, denue_id_input, denue_clee_input, state_code=denue_state_code.strip(), municipality=denue_municipality.strip())
                         st.success("Identidad DENUE vinculada al expediente existente. No se modificaron señales ni variables de V3.")
                         st.rerun()
                     except Exception as exc:
