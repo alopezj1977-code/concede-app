@@ -5,6 +5,7 @@ from radar_store import (
     create_company,
     get_company_dossier,
     review_signal,
+    get_run_summary,
 )
 
 
@@ -65,3 +66,51 @@ def test_store_deduplicates_without_overwriting_review(tmp_path):
     assert dossier["signals"][0]["title"] == "Anuncio de expansión"
     assert dossier["signals"][0]["human_review_status"] == "NO_CONCLUYENTE"
     assert dossier["signals"][0]["score_impact"] == 0.0
+
+
+
+def test_run_summary_separates_veracruz_from_previous_run(tmp_path):
+    db = tmp_path / "radar.sqlite3"
+    old_company = create_company(str(db), "Empresa Nuevo León", denue_id="NL-001")
+    new_company = create_company(str(db), "Empresa Veracruz", denue_id="VER-001")
+
+    common = dict(
+        source_id="TEST",
+        source_url="https://example.com/senal",
+        signal_type="NOTICIA-CORPORATIVA",
+        snippet="Anuncio de inversión",
+        source_status="LOCALIZADA",
+        identity_status="PENDIENTE_REVISION",
+        need_hypothesis="Hipótesis no validada",
+        next_best_question="¿Hay una necesidad actual?",
+        competition_status="INDETERMINADO",
+        rule_version="TEST-1",
+    )
+    add_signal(str(db), company_id=old_company, title="Señal histórica",
+               run_id="RUN-NUEVO-LEON", **common)
+    add_signal(str(db), company_id=new_company, title="Señal Veracruz",
+               run_id="RUN-VERACRUZ", source_url="https://example.com/veracruz", **common)
+
+    assert get_run_summary(str(db), "RUN-VERACRUZ") == {
+        "company_count": 1, "signal_count": 1, "pending_count": 1
+    }
+    assert get_run_summary(str(db), "RUN-NUEVO-LEON") == {
+        "company_count": 1, "signal_count": 1, "pending_count": 1
+    }
+
+
+def test_radar_maps_motor_v3_denue_columns():
+    import pandas as pd
+    from radar_ui import _company_columns
+
+    frame = pd.DataFrame(columns=[
+        "ID", "NOMBRE DEL ESTABLECIMIENTO", "RAZÓN SOCIAL",
+        "ENTIDAD_FUENTE", "MUNICIPIO", "NOMBRE_ACT",
+    ])
+    columns = _company_columns(frame)
+    assert columns["id"] == "ID"
+    assert columns["name"] == "NOMBRE DEL ESTABLECIMIENTO"
+    assert columns["razon"] == "RAZÓN SOCIAL"
+    assert columns["state"] == "ENTIDAD_FUENTE"
+    assert columns["municipality"] == "MUNICIPIO"
+    assert columns["activity"] == "NOMBRE_ACT"
