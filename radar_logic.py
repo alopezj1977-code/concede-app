@@ -24,6 +24,7 @@ def fetch_official_page(url: str, expected_domain: str) -> dict:
     import os
     import re
     import ssl
+    import certifi
     from urllib.error import HTTPError, URLError
 
     parsed = urlparse(url)
@@ -33,7 +34,7 @@ def fetch_official_page(url: str, expected_domain: str) -> dict:
     direct_error = None
     req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; CONCEDE-RADAR/0.1)"})
     try:
-        with urlopen(req, timeout=12) as resp:
+        with urlopen(req, timeout=12, context=ssl.create_default_context(cafile=certifi.where())) as resp:
             if resp.status != 200:
                 raise RuntimeError(f"HTTP {resp.status} en la fuente oficial")
             raw = resp.read(2_000_000)
@@ -66,7 +67,7 @@ def fetch_official_page(url: str, expected_domain: str) -> dict:
         method="POST",
     )
     try:
-        with urlopen(extract_req, timeout=25) as resp:
+        with urlopen(extract_req, timeout=25, context=ssl.create_default_context(cafile=certifi.where())) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except (HTTPError, URLError, ssl.SSLError, TimeoutError, OSError) as exc:
         raise RuntimeError(f"Fall? la fuente oficial ({direct_error}) y tambi?n Tavily Extract ({exc})") from exc
