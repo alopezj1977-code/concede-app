@@ -15,6 +15,7 @@ import streamlit as st
 
 from core import load_config, run, ConfigError, identify_columns
 from mailing_ui import render_mailing_ui
+from radar_ui import render_radar_ui
 from executive_front import apply_executive_theme, render_command_center
 
 
@@ -157,7 +158,7 @@ with st.sidebar:
     st.markdown("**NAVEGACIÓN**")
     navigation = st.radio(
         "Módulo",
-        ["Centro de mando", "Motor de leads", "Mailing"],
+        ["Centro de mando", "Motor de leads", "Radar", "Mailing"],
         label_visibility="collapsed",
         key="concede_main_navigation",
     )
@@ -363,6 +364,16 @@ if navigation == "Centro de mando":
     render_command_center(metrics)
     if result is None or metrics is None:
         st.info("Carga una base DENUE desde el panel lateral y ejecuta CONSEDE V3 para alimentar los indicadores.")
+    st.stop()
+
+if navigation == "Radar":
+    render_radar_ui(
+        result,
+        metrics or {"run_id": "RUN-SIN-CORRIDA"},
+        CFG,
+        st.session_state.get("concede_source_name"),
+        effective_entities,
+    )
     st.stop()
 
 if navigation == "Mailing":
