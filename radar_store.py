@@ -156,8 +156,36 @@ def connect(db_path=None):
                     sslmode="require",
                 )
             )
-            con.executescript(SCHEMA)
-            _ensure_denue_clee(con, postgres=True)
+            # Production Neon is read/validated here, never migrated implicitly.
+            company_columns = {
+                row[0] for row in con.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema='public' AND table_name='companies'"
+                ).fetchall()
+            }
+            signal_columns = {
+                row[0] for row in con.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema='public' AND table_name='signals'"
+                ).fetchall()
+            }
+            required_company = {
+                "company_id", "denue_id", "denue_clee", "display_name",
+                "state_code", "municipality", "created_at",
+            }
+            required_signal = {
+                "signal_id", "company_id", "source_id", "source_url",
+                "signal_type", "title", "snippet", "published_at", "captured_at",
+                "source_status", "identity_status", "need_hypothesis",
+                "next_best_question", "competition_status", "human_review_status",
+                "reviewer", "reviewed_at", "review_reason", "run_id",
+                "rule_version", "score_impact", "payload_json",
+            }
+            if not required_company.issubset(company_columns) or not required_signal.issubset(signal_columns):
+                raise RuntimeError(
+                    "El esquema de Radar en Neon no está instalado o no coincide. "
+                    "No se modificó la base; requiere revisión y migración aprobada."
+                )
         else:
             path = Path(db_path or "data/concede_radar.sqlite3")
             path.parent.mkdir(parents=True, exist_ok=True)
