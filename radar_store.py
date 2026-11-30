@@ -302,6 +302,29 @@ def get_company_dossier(db_path, company_id):
             "score_impact_total": sum(float(s["score_impact"]) for s in signals)}
 
 
+def get_run_summary(db_path, run_id):
+    """Return Radar counters scoped to one Motor V3 run; preserve all other run history."""
+    if not str(run_id or "").strip():
+        raise ValueError("run_id es obligatorio para consultar el resumen de Radar.")
+    with connect(db_path) as con:
+        company_count = con.execute(
+            "SELECT COUNT(DISTINCT company_id) FROM signals WHERE run_id=? AND company_id IS NOT NULL",
+            (run_id,),
+        ).fetchone()[0]
+        signal_count = con.execute(
+            "SELECT COUNT(*) FROM signals WHERE run_id=?", (run_id,)
+        ).fetchone()[0]
+        pending_count = con.execute(
+            "SELECT COUNT(*) FROM signals WHERE run_id=? AND human_review_status='PENDIENTE'",
+            (run_id,),
+        ).fetchone()[0]
+    return {
+        "company_count": int(company_count or 0),
+        "signal_count": int(signal_count or 0),
+        "pending_count": int(pending_count or 0),
+    }
+
+
 def assert_radar_noninterference(before_metrics, after_metrics):
     """Guardrail helper: V3 outputs must remain identical before and after Radar activity."""
     protected = ("score_by_id", "aaa", "aa", "validar", "priority_by_id", "valor_potencial")
