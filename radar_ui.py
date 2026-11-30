@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from radar_store import create_company, add_signal, review_signal, get_company_dossier, connect, link_company_denue
+from radar_store import create_company, add_signal, review_signal, get_company_dossier, get_run_summary, connect, link_company_denue
 from radar_logic import fetch_official_page, hypothesis_from_text
 from radar_batch import run_batch, RadarProviderError, RULE_VERSION as BATCH_RULE_VERSION
 import os
@@ -141,18 +141,10 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
         st.stop()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     active_run_id = str((metrics or {}).get("run_id") or "SIN-CORRIDA")
-    with connect(DB_PATH) as con:
-        company_count = con.execute(
-            "SELECT COUNT(DISTINCT company_id) FROM signals WHERE run_id=? AND company_id IS NOT NULL",
-            (active_run_id,),
-        ).fetchone()[0]
-        signal_count = con.execute(
-            "SELECT COUNT(*) FROM signals WHERE run_id=?", (active_run_id,)
-        ).fetchone()[0]
-        pending_count = con.execute(
-            "SELECT COUNT(*) FROM signals WHERE run_id=? AND human_review_status='PENDIENTE'",
-            (active_run_id,),
-        ).fetchone()[0]
+    run_summary = get_run_summary(DB_PATH, active_run_id)
+    company_count = run_summary["company_count"]
+    signal_count = run_summary["signal_count"]
+    pending_count = run_summary["pending_count"]
     m1,m2,m3 = st.columns(3)
     m1.metric("Expedientes con señales · corrida activa", company_count)
     m2.metric("Señales · corrida activa", signal_count)
