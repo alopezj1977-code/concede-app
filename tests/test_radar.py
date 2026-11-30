@@ -88,8 +88,9 @@ def test_run_summary_separates_veracruz_from_previous_run(tmp_path):
     )
     add_signal(str(db), company_id=old_company, title="Señal histórica",
                run_id="RUN-NUEVO-LEON", **common)
+    veracruz_signal = {**common, "source_url": "https://example.com/veracruz"}
     add_signal(str(db), company_id=new_company, title="Señal Veracruz",
-               run_id="RUN-VERACRUZ", source_url="https://example.com/veracruz", **common)
+               run_id="RUN-VERACRUZ", **veracruz_signal)
 
     assert get_run_summary(str(db), "RUN-VERACRUZ") == {
         "company_count": 1, "signal_count": 1, "pending_count": 1
