@@ -121,6 +121,9 @@ def _batch_companies(frame, columns, limit):
 def render_radar_ui(result_df, metrics, config, source_name=None, selected_entities=None):
     st.markdown("## 🛰️ CONCEDE AAA RADAR")
     st.caption("Detección de señales públicas y expediente de evidencia. Radar no modifica el Score ni el pipeline de V3.")
+    if not os.getenv("DATABASE_URL", "").strip():
+        st.error("Radar no está habilitado: falta la conexión compartida DATABASE_URL de Neon. No se utilizará SQLite local en la aplicación.")
+        st.stop()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect(DB_PATH) as con:
         company_count = con.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
