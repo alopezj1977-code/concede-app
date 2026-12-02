@@ -1,4 +1,4 @@
-from radar_logic import commercial_relevance, hypothesis_from_text
+from radar_logic import commercial_relevance, hypothesis_from_text, get_tavily_api_key
 from radar_batch import run_batch
 from radar_store import (
     add_signal,
@@ -115,3 +115,22 @@ def test_radar_maps_motor_v3_denue_columns():
     assert columns["state"] == "ENTIDAD_FUENTE"
     assert columns["municipality"] == "MUNICIPIO"
     assert columns["activity"] == "NOMBRE_ACT"
+
+
+
+def test_tavily_key_reads_streamlit_secrets_when_env_missing(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setitem(
+        sys.modules,
+        "streamlit",
+        SimpleNamespace(secrets={"TAVILY_API_KEY": "tvly-test-secret"}),
+    )
+    assert get_tavily_api_key() == "tvly-test-secret"
+
+
+def test_tavily_key_prefers_environment(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-env-secret")
+    assert get_tavily_api_key() == "tvly-env-secret"
