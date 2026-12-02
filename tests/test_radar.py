@@ -142,7 +142,11 @@ def test_radar_requires_real_active_motor_v3_run():
     import pandas as pd
     from radar_ui import _has_active_v3_run
 
-    frame = pd.DataFrame([{"NOMBRE DEL ESTABLECIMIENTO": "Empresa Veracruz"}])
+    frame = pd.DataFrame([{
+        "NOMBRE DEL ESTABLECIMIENTO": "Empresa Veracruz",
+        "Run_ID": "CONCEDE-20261202-001",
+        "Candidato_Comercial": True,
+    }])
     assert _has_active_v3_run(frame, {"run_id": "CONCEDE-20261202-001"}) is True
     assert _has_active_v3_run(frame, None) is False
     assert _has_active_v3_run(frame, {"run_id": "RUN-SIN-CORRIDA"}) is False
