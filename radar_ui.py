@@ -111,13 +111,22 @@ def _clean_value(value):
     return "" if value.casefold() in {"", "nan", "none", "null", "nat", "<na>"} else value
 
 
+def _is_true_flag(value):
+    """Interpret the explicit V3 candidate flag; unknown/missing values fail closed."""
+    if isinstance(value, bool):
+        return value
+    if pd.isna(value):
+        return False
+    return str(value).strip().casefold() in {"true", "1", "si", "sí", "yes", "y"}
+
+
 def _active_v3_companies(result_df):
-    """Return only eligible companies from the current V3 geographic/size target."""
+    """Return only explicit V3 commercial candidates; never fall back to the raw universe."""
     if not isinstance(result_df, pd.DataFrame) or result_df.empty:
         return pd.DataFrame()
-    frame = result_df
-    if "Candidato_Comercial" in frame.columns:
-        frame = frame.loc[frame["Candidato_Comercial"].fillna(False).astype(bool)].copy()
+    if "Candidato_Comercial" not in result_df.columns:
+        return pd.DataFrame()
+    frame = result_df.loc[result_df["Candidato_Comercial"].map(_is_true_flag)].copy()
     return frame.reset_index(drop=True)
 
 
@@ -174,15 +183,18 @@ def _batch_companies(frame, columns, limit):
 
 
 def _has_active_v3_run(result_df, metrics):
-    """Radar may only display or write against a real, in-memory V3 run."""
+    """Require a real V3 run and prove the dataframe belongs to that exact run."""
     if not isinstance(result_df, pd.DataFrame) or result_df.empty:
         return False
     if not isinstance(metrics, dict):
         return False
     run_id = str(metrics.get("run_id") or "").strip()
-    return bool(run_id) and run_id.upper() not in {
-        "SIN-CORRIDA", "RUN-SIN-CORRIDA", "RUN-BATCH"
-    }
+    if not run_id or run_id.upper() in {"SIN-CORRIDA", "RUN-SIN-CORRIDA", "RUN-BATCH"}:
+        return False
+    if "Run_ID" not in result_df.columns or "Candidato_Comercial" not in result_df.columns:
+        return False
+    run_ids = result_df["Run_ID"].dropna().astype(str).str.strip().unique()
+    return len(run_ids) == 1 and run_ids[0] == run_id
 
 
 def render_radar_ui(result_df, metrics, config, source_name=None, selected_entities=None):
