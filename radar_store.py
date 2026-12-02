@@ -216,6 +216,39 @@ def create_company(db_path, display_name, denue_id=None, state_code=None, munici
 
 
 
+def get_or_create_company(db_path, display_name, denue_id=None, state_code=None, municipality=None):
+    """Reuse an unambiguous existing dossier before inserting a new company record."""
+    name = str(display_name or "").strip()
+    if not name:
+        raise ValueError("display_name es obligatorio.")
+    denue_id = str(denue_id or "").strip() or None
+    state_code = str(state_code or "").strip() or None
+    municipality = str(municipality or "").strip() or None
+    with connect(db_path) as con:
+        if denue_id:
+            matches = con.execute(
+                "SELECT company_id FROM companies WHERE denue_id=? ORDER BY created_at ASC LIMIT 2",
+                (denue_id,),
+            ).fetchall()
+        else:
+            matches = con.execute(
+                """SELECT company_id FROM companies
+                   WHERE lower(trim(display_name))=lower(trim(?))
+                     AND COALESCE(state_code,'')=COALESCE(?,'')
+                     AND COALESCE(municipality,'')=COALESCE(?,'')
+                   ORDER BY created_at ASC LIMIT 2""",
+                (name, state_code, municipality),
+            ).fetchall()
+        if len(matches) > 1:
+            raise ValueError("Hay más de un expediente coincidente; se requiere revisión humana y no se creó otro registro.")
+        if matches:
+            return matches[0]["company_id"] if isinstance(matches[0], dict) else matches[0][0], False
+    return create_company(
+        db_path, name, denue_id=denue_id,
+        state_code=state_code, municipality=municipality,
+    ), True
+
+
 def link_company_denue(db_path, company_id, denue_id, denue_clee, state_code="19", municipality="Apodaca"):
     """Link a verified DENUE identity to an existing Radar dossier, without touching signals or V3."""
     denue_id = str(denue_id or "").strip()
