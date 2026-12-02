@@ -134,14 +134,30 @@ def _batch_companies(frame, columns, limit):
     return companies
 
 
+def _has_active_v3_run(result_df, metrics):
+    """Radar may only display or write against a real, in-memory V3 run."""
+    if not isinstance(result_df, pd.DataFrame) or result_df.empty:
+        return False
+    if not isinstance(metrics, dict):
+        return False
+    run_id = str(metrics.get("run_id") or "").strip()
+    return bool(run_id) and run_id.upper() not in {
+        "SIN-CORRIDA", "RUN-SIN-CORRIDA", "RUN-BATCH"
+    }
+
+
 def render_radar_ui(result_df, metrics, config, source_name=None, selected_entities=None):
     st.markdown("## 🛰️ CONCEDE AAA RADAR")
     st.caption("Detección de señales públicas y expediente de evidencia. Radar no modifica el Score ni el pipeline de V3.")
+    if not _has_active_v3_run(result_df, metrics):
+        st.warning("Radar está en espera: no hay una corrida activa de CONSEDE V3 en esta sesión.")
+        st.info("Para investigar Veracruz, primero carga su base DENUE, selecciona Veracruz como cobertura y ejecuta CONSEDE V3. Radar tomará exactamente ese resultado y su Run_ID. Los expedientes históricos permanecen conservados, pero no se mostrarán como si pertenecieran a una corrida nueva.")
+        st.stop()
     if not os.getenv("DATABASE_URL", "").strip():
         st.error("Radar no está habilitado: falta la conexión compartida DATABASE_URL de Neon. No se utilizará SQLite local en la aplicación.")
         st.stop()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    active_run_id = str((metrics or {}).get("run_id") or "SIN-CORRIDA")
+    active_run_id = str(metrics["run_id"]).strip()
     run_summary = get_run_summary(DB_PATH, active_run_id)
     company_count = run_summary["company_count"]
     signal_count = run_summary["signal_count"]

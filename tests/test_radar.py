@@ -134,3 +134,15 @@ def test_tavily_key_reads_streamlit_secrets_when_env_missing(monkeypatch):
 def test_tavily_key_prefers_environment(monkeypatch):
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-env-secret")
     assert get_tavily_api_key() == "tvly-env-secret"
+
+
+
+def test_radar_requires_real_active_motor_v3_run():
+    import pandas as pd
+    from radar_ui import _has_active_v3_run
+
+    frame = pd.DataFrame([{"NOMBRE DEL ESTABLECIMIENTO": "Empresa Veracruz"}])
+    assert _has_active_v3_run(frame, {"run_id": "CONCEDE-20261202-001"}) is True
+    assert _has_active_v3_run(frame, None) is False
+    assert _has_active_v3_run(frame, {"run_id": "RUN-SIN-CORRIDA"}) is False
+    assert _has_active_v3_run(None, {"run_id": "CONCEDE-20261202-001"}) is False
