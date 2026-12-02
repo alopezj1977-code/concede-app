@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from radar_store import create_company, add_signal, review_signal, get_company_dossier, get_run_summary, connect, link_company_denue
-from radar_logic import fetch_official_page, hypothesis_from_text
+from radar_logic import fetch_official_page, hypothesis_from_text, get_tavily_api_key
 from radar_batch import run_batch, RadarProviderError, RULE_VERSION as BATCH_RULE_VERSION
 import os
 from core import identify_columns
