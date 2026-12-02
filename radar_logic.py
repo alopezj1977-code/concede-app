@@ -18,6 +18,15 @@ class _TextExtractor(HTMLParser):
         if self.in_title: self.title_parts.append(t)
         elif len(t) > 35: self.parts.append(t)
 
+def _verified_ssl_context():
+    """Combine platform CA store with certifi while keeping TLS verification enabled."""
+    import ssl
+    import certifi
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def get_tavily_api_key() -> str:
     """Read Tavily credentials from environment or Streamlit Secrets."""
     import os
@@ -46,7 +55,7 @@ def fetch_official_page(url: str, expected_domain: str) -> dict:
     direct_error = None
     req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; CONCEDE-RADAR/0.1)"})
     try:
-        with urlopen(req, timeout=12, context=ssl.create_default_context(cafile=certifi.where())) as resp:
+        with urlopen(req, timeout=12, context=_verified_ssl_context()) as resp:
             if resp.status != 200:
                 raise RuntimeError(f"HTTP {resp.status} en la fuente oficial")
             raw = resp.read(2_000_000)

@@ -2,12 +2,11 @@
 Signals are research leads, not confirmed needs; never touches V3 scoring.
 """
 from __future__ import annotations
-import json, os, ssl
-import certifi
+import json, os
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from radar_logic import hypothesis_from_text, commercial_relevance, get_tavily_api_key
+from radar_logic import hypothesis_from_text, commercial_relevance, get_tavily_api_key, _verified_ssl_context
 RULE_VERSION = "RADAR-BATCH-0.3.0"
 MAX_BATCH = 20
 class RadarProviderError(RuntimeError):
@@ -41,7 +40,7 @@ def search_company_tavily(company: dict, api_key: str | None = None, timeout: in
     req=Request("https://api.tavily.com/search",data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json","Authorization":f"Bearer {key}"},method="POST")
     try:
-        with urlopen(req,timeout=timeout,context=ssl.create_default_context(cafile=certifi.where())) as response:
+        with urlopen(req,timeout=timeout,context=_verified_ssl_context()) as response:
             data=json.loads(response.read().decode("utf-8"))
     except (HTTPError,URLError,TimeoutError,json.JSONDecodeError) as exc:
         detail=getattr(exc,"reason",None) or str(exc)
