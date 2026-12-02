@@ -193,3 +193,41 @@ def test_radar_batch_limit_applies_after_candidate_filter_and_identity_cleanup()
     batch = _batch_companies(active, _company_columns(active), 20)
     assert len(active) == 25
     assert len(batch) == 20
+
+
+
+def test_radar_fails_closed_when_v3_candidate_contract_is_missing():
+    import pandas as pd
+    from radar_ui import _active_v3_companies
+
+    raw_universe = pd.DataFrame([
+        {"ID": "1", "NOM_ESTAB": "EMPRESA SIN FLAG"},
+        {"ID": "2", "NOM_ESTAB": "OTRA EMPRESA SIN FLAG"},
+    ])
+    assert _active_v3_companies(raw_universe).empty
+
+
+def test_radar_does_not_treat_string_false_as_commercial_candidate():
+    import pandas as pd
+    from radar_ui import _active_v3_companies
+
+    frame = pd.DataFrame([
+        {"ID": "1", "NOM_ESTAB": "CANDIDATA", "Candidato_Comercial": "True"},
+        {"ID": "2", "NOM_ESTAB": "NO CANDIDATA", "Candidato_Comercial": "False"},
+        {"ID": "3", "NOM_ESTAB": "SIN FLAG", "Candidato_Comercial": None},
+    ])
+    assert _active_v3_companies(frame)["ID"].tolist() == ["1"]
+
+
+def test_radar_rejects_dataframe_from_a_different_v3_run():
+    import pandas as pd
+    from radar_ui import _has_active_v3_run
+
+    frame = pd.DataFrame([
+        {"Run_ID": "RUN-ANTERIOR", "Candidato_Comercial": True}
+    ])
+    assert _has_active_v3_run(frame, {"run_id": "RUN-ACTUAL"}) is False
+    assert _has_active_v3_run(
+        pd.DataFrame([{"Run_ID": "RUN-ACTUAL", "Candidato_Comercial": True}]),
+        {"run_id": "RUN-ACTUAL"},
+    ) is True
