@@ -325,17 +325,18 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     unique_count = int(clean_names[clean_names != ""].nunique())
                     n = min(20, unique_count)
                     if n == 0:
-                        st.warning("El archivo se pudo leer, pero no contiene empresas/proveedores identificables.")
-                    limit = st.number_input("Empresas únicas a investigar en este lote", min_value=1, max_value=max(1,n), value=min(10,n), step=1, key="radar_batch_limit")
-                    companies = _batch_companies(batch_df, batch_cols, int(limit))
-                    preview = pd.DataFrame([{"Empresa / proveedor": c["display_name"], "RFC": c.get("rfc") or "No disponible", "Actividad / contrato": c.get("activity") or "No disponible", "Referencia": c.get("contract_reference") or c.get("denue_id") or "No disponible"} for c in companies])
-                    st.dataframe(preview.head(5), use_container_width=True, hide_index=True)
-                    if st.button("Buscar señales del lote", key="radar_batch_run", disabled=not companies):
-                        key = get_tavily_api_key()
-                        if not key:
-                            st.error("No se ejecutó la búsqueda: falta configurar TAVILY_API_KEY en los secretos de la aplicación.")
-                        else:
-                            companies = _batch_companies(batch_df, batch_cols, int(limit))
+                        st.warning("El resultado V3 no contiene empresas elegibles con identidad válida para investigar.")
+                    else:
+                        limit = st.number_input("Empresas únicas a investigar en este lote", min_value=1, max_value=n, value=min(10,n), step=1, key="radar_batch_limit")
+                        companies = _batch_companies(batch_df, batch_cols, int(limit))
+                        preview = pd.DataFrame([{"Empresa / proveedor": c["display_name"], "RFC": c.get("rfc") or "No disponible", "Actividad / contrato": c.get("activity") or "No disponible", "Referencia": c.get("contract_reference") or c.get("denue_id") or "No disponible"} for c in companies])
+                        st.dataframe(preview.head(5), use_container_width=True, hide_index=True)
+                        if st.button("Buscar señales del lote", key="radar_batch_run", disabled=not companies or not tavily_configurada):
+                            key = get_tavily_api_key()
+                            if not key:
+                                st.error("No se ejecutó la búsqueda: falta configurar TAVILY_API_KEY en los secretos de la aplicación.")
+                            else:
+                                companies = _batch_companies(batch_df, batch_cols, int(limit))
                             results = run_batch(companies, search_fn=lambda c: __import__("radar_batch").search_company_tavily(c, api_key=key), max_batch=20)
                             stored=0; duplicates=0; summary=[]
                             for item in results:
