@@ -2,11 +2,12 @@
 Signals are research leads, not confirmed needs; never touches V3 scoring.
 """
 from __future__ import annotations
-import json, os
+import json, os, ssl
+import certifi
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from radar_logic import hypothesis_from_text, commercial_relevance
+from radar_logic import hypothesis_from_text, commercial_relevance, get_tavily_api_key
 RULE_VERSION = "RADAR-BATCH-0.3.0"
 MAX_BATCH = 20
 class RadarProviderError(RuntimeError):
@@ -25,7 +26,7 @@ def _company_search_names(company: dict) -> list[str]:
     return names
 def search_company_tavily(company: dict, api_key: str | None = None, timeout: int = 20) -> list[dict]:
     """Search public web for one company; return accepted leads plus diagnostic counters."""
-    key = api_key or os.getenv("TAVILY_API_KEY")
+    key = api_key or get_tavily_api_key()
     if not key:
         raise RadarProviderError("Falta TAVILY_API_KEY. Configure el secreto antes de ejecutar búsquedas por lote.")
     names = _company_search_names(company)
@@ -40,7 +41,7 @@ def search_company_tavily(company: dict, api_key: str | None = None, timeout: in
     req=Request("https://api.tavily.com/search",data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type":"application/json","Accept":"application/json","Authorization":f"Bearer {key}"},method="POST")
     try:
-        with urlopen(req,timeout=timeout) as response:
+        with urlopen(req,timeout=timeout,context=ssl.create_default_context(cafile=certifi.where())) as response:
             data=json.loads(response.read().decode("utf-8"))
     except (HTTPError,URLError,TimeoutError,json.JSONDecodeError) as exc:
         detail=getattr(exc,"reason",None) or str(exc)
