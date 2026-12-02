@@ -18,10 +18,22 @@ class _TextExtractor(HTMLParser):
         if self.in_title: self.title_parts.append(t)
         elif len(t) > 35: self.parts.append(t)
 
+def get_tavily_api_key() -> str:
+    """Read Tavily credentials from environment or Streamlit Secrets."""
+    import os
+    key = os.getenv("TAVILY_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        import streamlit as st
+        return str(st.secrets.get("TAVILY_API_KEY", "") or "").strip()
+    except Exception:
+        return ""
+
+
 def fetch_official_page(url: str, expected_domain: str) -> dict:
     """Recupera contenido oficial con TLS validado y respaldo Tavily expl?cito."""
     import json
-    import os
     import re
     import ssl
     import certifi
@@ -49,13 +61,7 @@ def fetch_official_page(url: str, expected_domain: str) -> dict:
     except (HTTPError, URLError, ssl.SSLError, TimeoutError, OSError, RuntimeError) as exc:
         direct_error = exc
 
-    key = os.getenv("TAVILY_API_KEY", "")
-    if not key:
-        try:
-            import streamlit as st
-            key = st.secrets.get("TAVILY_API_KEY", "")
-        except Exception:
-            pass
+    key = get_tavily_api_key()
     if not key:
         raise RuntimeError(f"No se pudo recuperar la fuente oficial ({direct_error}); TAVILY_API_KEY no est? configurada")
 
