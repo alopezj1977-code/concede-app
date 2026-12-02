@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from radar_store import create_company, add_signal, review_signal, get_company_dossier, get_run_summary, connect, link_company_denue
+from radar_store import create_company, get_or_create_company, add_signal, review_signal, get_company_dossier, get_run_summary, connect, link_company_denue
 from radar_logic import fetch_official_page, hypothesis_from_text, get_tavily_api_key
 from radar_batch import run_batch, RadarProviderError, RULE_VERSION as BATCH_RULE_VERSION
 import os
@@ -266,7 +266,11 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                 if not display_name.strip():
                     st.error("Para guardar la señal debes asociarla a una empresa o dejarla como señal regional sin empresa; en esta primera UI ingresa un nombre verificable del comunicado.")
                 else:
-                    cid = create_company(DB_PATH, display_name, state_code={"Nuevo León":"19","Veracruz":"30"}.get(state_code), municipality=municipality or None)
+                    cid, company_created = get_or_create_company(
+                        DB_PATH, display_name,
+                        state_code={"Nuevo León":"19","Veracruz":"30"}.get(state_code),
+                        municipality=municipality or None,
+                    )
                     snippet = st.session_state.get("radar_fetched_snippet", fetched["snippet"])
                     hyp, question = hypothesis_from_text(fetched["title"] + " " + snippet, fetched["type"])
                     from datetime import datetime
@@ -372,9 +376,11 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                                     summary.append({"Empresa":co["display_name"],"Estado":item["status"],"Resultados proveedor":item.get("raw_count",0),"Aceptadas":item["result_count"],"Descartadas":item.get("discarded_count",0),"URL inválida":diag.get("invalid_url_count",0),"Motivo de descarte":reason_text,"Error":item["error"] or ""})
                                     if item["status"] != "OK": continue
                                     denue_id=co.get("denue_id") or None
-                                    with connect(DB_PATH) as con:
-                                        existing=con.execute("SELECT company_id FROM companies WHERE denue_id=?",(denue_id,)).fetchone() if denue_id else None
-                                    cid=existing[0] if existing else create_company(DB_PATH,co["display_name"],denue_id=denue_id,state_code=co.get("state") or None,municipality=co.get("municipality") or None)
+                                    cid, company_created = get_or_create_company(
+                                        DB_PATH, co["display_name"], denue_id=denue_id,
+                                        state_code=co.get("state") or None,
+                                        municipality=co.get("municipality") or None,
+                                    )
                                     for hit in item["results"]:
                                         _, created = add_signal(DB_PATH,company_id=cid,source_id=hit["source_id"],source_url=hit["source_url"],signal_type="NOTICIA-CORPORATIVA",title=hit["title"],snippet=hit["snippet"],published_at=hit.get("published_at"),source_status="LOCALIZADA",identity_status=hit["identity_status"],need_hypothesis=hit["need_hypothesis"],next_best_question=hit["next_best_question"],competition_status="INDETERMINADO",run_id=str(metrics.get("run_id","RUN-BATCH")),rule_version=BATCH_RULE_VERSION,payload={"search_query":hit["query"],"heuristic_not_llm":True,"score_impact":0.0,"company_identity_requires_review":True},return_created=True)
                                         if created:
