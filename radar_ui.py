@@ -122,14 +122,20 @@ def _active_v3_companies(result_df):
 
 
 def _unique_company_count(frame, columns):
-    """Count valid unique establishments by DENUE ID, then RFC, then name."""
+    """Count unique valid establishments using the same fallback order as batching."""
     if frame is None or frame.empty:
         return 0
-    key_col = columns.get("id") or columns.get("rfc") or columns.get("name")
-    if not key_col:
-        return 0
-    values = frame[key_col].map(_clean_value)
-    return int(values[values != ""].nunique())
+    keys = set()
+    for _, row in frame.iterrows():
+        denue_id = _clean_value(row.get(columns.get("id"))) if columns.get("id") else ""
+        rfc = _clean_value(row.get(columns.get("rfc"))).upper() if columns.get("rfc") else ""
+        name = _clean_value(row.get(columns.get("name"))) if columns.get("name") else ""
+        if not name and columns.get("razon"):
+            name = _clean_value(row.get(columns.get("razon")))
+        key = ("DENUE:" + denue_id) if denue_id else (("RFC:" + rfc) if rfc else ("NAME:" + name.casefold() if name else ""))
+        if key:
+            keys.add(key)
+    return len(keys)
 
 
 def _batch_companies(frame, columns, limit):
