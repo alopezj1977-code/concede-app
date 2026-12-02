@@ -121,6 +121,17 @@ def _active_v3_companies(result_df):
     return frame.reset_index(drop=True)
 
 
+def _unique_company_count(frame, columns):
+    """Count valid unique establishments by DENUE ID, then RFC, then name."""
+    if frame is None or frame.empty:
+        return 0
+    key_col = columns.get("id") or columns.get("rfc") or columns.get("name")
+    if not key_col:
+        return 0
+    values = frame[key_col].map(_clean_value)
+    return int(values[values != ""].nunique())
+
+
 def _batch_companies(frame, columns, limit):
     """Build a bounded batch from active V3 candidates; skip missing identities."""
     companies = []
@@ -318,11 +329,7 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     batch_kind = "Contratos / adjudicaciones de Compras MX" if batch_cols.get("kind") == "comprasmx_contracts" else "Directorio de empresas AA / VALIDAR"
                     st.caption(f"Universo activo de Motor V3 · {batch_kind} · Registros disponibles: {len(batch_df):,}.")
                     st.caption("Se consolidan empresas repetidas por RFC y se limita cada búsqueda a 20 empresas únicas del resultado activo.")
-                    clean_names = batch_df[batch_cols["name"]].map(_clean_value)
-                    if batch_cols.get("razon"):
-                        legal_names = batch_df[batch_cols["razon"]].map(_clean_value)
-                        clean_names = clean_names.where(clean_names != "", legal_names)
-                    unique_count = int(clean_names[clean_names != ""].nunique())
+                    unique_count = _unique_company_count(batch_df, batch_cols)
                     n = min(20, unique_count)
                     if n == 0:
                         st.warning("El resultado V3 no contiene empresas elegibles con identidad válida para investigar.")
