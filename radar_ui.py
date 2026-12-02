@@ -103,31 +103,53 @@ def _read_uploaded_csv(uploaded_file):
     raise last_error or ValueError("No fue posible identificar la codificación del CSV.")
 
 
+def _clean_value(value):
+    """Normalize missing values without turning NaN/None into searchable company names."""
+    if value is None or pd.isna(value):
+        return ""
+    value = str(value).strip()
+    return "" if value.casefold() in {"", "nan", "none", "null", "nat", "<na>"} else value
+
+
+def _active_v3_companies(result_df):
+    """Return only eligible companies from the current V3 geographic/size target."""
+    if not isinstance(result_df, pd.DataFrame) or result_df.empty:
+        return pd.DataFrame()
+    frame = result_df
+    if "Candidato_Comercial" in frame.columns:
+        frame = frame.loc[frame["Candidato_Comercial"].fillna(False).astype(bool)].copy()
+    return frame.reset_index(drop=True)
+
+
 def _batch_companies(frame, columns, limit):
-    """Build a bounded, deduplicated company batch from either supported CSV family."""
+    """Build a bounded batch from active V3 candidates; skip missing identities."""
     companies = []
     seen = set()
     for _, row in frame.iterrows():
-        name = str(row.get(columns.get("name"), "")).strip()
+        name = _clean_value(row.get(columns.get("name"))) if columns.get("name") else ""
+        legal_name = _clean_value(row.get(columns.get("razon"))) if columns.get("razon") else ""
+        name = name or legal_name
         if not name:
             continue
-        rfc = str(row.get(columns.get("rfc"), "")).strip().upper() if columns.get("rfc") else ""
-        dedupe_key = ("RFC:" + rfc) if rfc else ("NAME:" + name.casefold())
+        rfc = _clean_value(row.get(columns.get("rfc"))).upper() if columns.get("rfc") else ""
+        denue_id = _clean_value(row.get(columns.get("id"))) if columns.get("id") else ""
+        # DENUE establishment ID is the strongest identity for this directory;
+        # Compras MX is consolidated by RFC; otherwise use normalized business name.
+        dedupe_key = ("DENUE:" + denue_id) if denue_id else (("RFC:" + rfc) if rfc else ("NAME:" + name.casefold()))
         if dedupe_key in seen:
             continue
         seen.add(dedupe_key)
-        legal_name = str(row.get(columns.get("razon"), "")).strip() if columns.get("razon") else ""
-        activity = str(row.get(columns.get("activity"), "")).strip() if columns.get("activity") else ""
-        contract_title = str(row.get(columns.get("contract_title"), "")).strip() if columns.get("contract_title") else ""
+        activity = _clean_value(row.get(columns.get("activity"))) if columns.get("activity") else ""
+        contract_title = _clean_value(row.get(columns.get("contract_title"))) if columns.get("contract_title") else ""
         if columns.get("kind") == "comprasmx_contracts":
             activity = " | ".join(x for x in (contract_title, activity) if x)[:500]
         companies.append({
             "display_name": name, "legal_name": legal_name or name, "rfc": rfc,
-            "denue_id": str(row.get(columns.get("id"), "")).strip() if columns.get("id") else "",
-            "state": str(row.get(columns.get("state"), "")).strip() if columns.get("state") else "",
-            "municipality": str(row.get(columns.get("municipality"), "")).strip() if columns.get("municipality") else "",
+            "denue_id": denue_id,
+            "state": _clean_value(row.get(columns.get("state"))) if columns.get("state") else "",
+            "municipality": _clean_value(row.get(columns.get("municipality"))) if columns.get("municipality") else "",
             "activity": activity,
-            "contract_reference": str(row.get(columns.get("contract_id"), "")).strip() if columns.get("contract_id") else "",
+            "contract_reference": _clean_value(row.get(columns.get("contract_id"))) if columns.get("contract_id") else "",
         })
         if len(companies) >= int(limit):
             break
@@ -228,39 +250,61 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     st.rerun()
         st.divider()
         st.markdown("### 2. Crear un expediente desde una empresa del universo actual")
-        cols = _company_columns(result_df) if isinstance(result_df, pd.DataFrame) else {}
-        if isinstance(result_df, pd.DataFrame) and not result_df.empty and cols.get("name"):
-            display = result_df.copy()
-            display["_radar_display"] = display[cols["name"]].fillna("").astype(str)
-            if cols.get("razon"): display["_radar_display"] = display["_radar_display"].where(display["_radar_display"].str.strip() != "", display[cols["razon"]].fillna("").astype(str))
-            options = display["_radar_display"].tolist()
-            selected_idx = st.selectbox("Empresa del resultado V3", range(len(options)), format_func=lambda i: options[i], key="radar_v3_company")
-            row = display.iloc[int(selected_idx)]
-            st.caption("El expediente conserva el identificador DENUE y el contexto de la corrida. Crear expediente no cambia la clasificación.")
-            if st.button("Crear / abrir expediente de esta empresa", key="radar_create_from_v3"):
-                name = str(row[cols["name"]]).strip() or "Establecimiento sin nombre publicado"
-                denue_id = str(row[cols["id"]]) if cols.get("id") and pd.notna(row[cols["id"]]) else None
-                state = str(row[cols["state"]]) if cols.get("state") and pd.notna(row[cols["state"]]) else None
-                muni = str(row[cols["municipality"]]) if cols.get("municipality") and pd.notna(row[cols["municipality"]]) else None
-                with connect(DB_PATH) as con:
-                    existing = con.execute("SELECT company_id FROM companies WHERE denue_id=?", (denue_id,)).fetchone() if denue_id else None
-                cid = existing[0] if existing else create_company(DB_PATH, name, denue_id=denue_id, state_code=state, municipality=muni)
-                st.session_state["radar_selected_company_id"] = cid
-                st.success(f"Expediente listo: {cid}")
+        v3_companies = _active_v3_companies(result_df)
+        cols = _company_columns(v3_companies) if not v3_companies.empty else {}
+        if not v3_companies.empty and cols.get("name"):
+            display = v3_companies.copy()
+            display["_radar_name"] = display[cols["name"]].map(_clean_value)
+            if cols.get("razon"):
+                legal_names = display[cols["razon"]].map(_clean_value)
+                display["_radar_name"] = display["_radar_name"].where(display["_radar_name"] != "", legal_names)
+            display = display.loc[display["_radar_name"] != ""].copy().reset_index(drop=True)
+            if not display.empty:
+                id_col = cols.get("id")
+                display["_radar_label"] = display.apply(
+                    lambda row: (
+                        f"{row['_radar_name']} · DENUE {_clean_value(row[id_col])}"
+                        if id_col and _clean_value(row.get(id_col)) else row["_radar_name"]
+                    ),
+                    axis=1,
+                )
+                labels = display["_radar_label"].tolist()
+                st.caption(f"Empresas elegibles en la corrida activa: {len(display):,}")
+                selected_idx = st.selectbox(
+                    "Empresa del resultado V3",
+                    options=list(range(len(labels))),
+                    format_func=lambda idx: labels[idx],
+                    key="radar_v3_company",
+                )
+                row = display.iloc[int(selected_idx)]
+                st.caption("El expediente conserva el identificador DENUE y el contexto de la corrida. Crear expediente no cambia la clasificación.")
+                if st.button("Crear / abrir expediente de esta empresa", key="radar_create_from_v3"):
+                    name = _clean_value(row.get("_radar_name"))
+                    denue_id = _clean_value(row.get(cols.get("id"))) if cols.get("id") else ""
+                    state = _clean_value(row.get(cols.get("state"))) if cols.get("state") else ""
+                    municipality = _clean_value(row.get(cols.get("municipality"))) if cols.get("municipality") else ""
+                    with connect(DB_PATH) as con:
+                        existing = con.execute("SELECT company_id FROM companies WHERE denue_id=?", (denue_id,)).fetchone() if denue_id else None
+                    cid = existing[0] if existing else create_company(
+                        DB_PATH, name, denue_id=denue_id or None,
+                        state_code=state or None, municipality=municipality or None,
+                    )
+                    st.session_state["radar_selected_company_id"] = cid
+                    st.success(f"Expediente listo: {cid}")
+            else:
+                st.warning("La corrida V3 sí contiene candidatos, pero no hay nombres comerciales ni razones sociales válidas para crear expedientes.")
         else:
-            st.info("La corrida actual no expone un campo de nombre reconocible. Puedes cargar una señal manual o revisar el mapeo de columnas.")
+            st.info("La corrida activa no contiene empresas elegibles identificables. Radar no utilizará el universo bruto ni inventará nombres.")
         st.info("La interpretación que aparece es una heurística transparente, no una llamada a un LLM. La conexión a un proveedor de IA se incorpora después de validar credenciales y contrato de referencias.")
 
     with tab_batch:
         st.markdown("### Investigación automatizada por lote")
         st.caption("Busca señales públicas mediante proveedor externo. Los resultados son pistas por revisar, no necesidades confirmadas; no cambian Score ni categorías V3.")
-        try:
-            tavily_configurada = bool(__import__("os").getenv("TAVILY_API_KEY", "") or st.secrets.get("TAVILY_API_KEY", ""))
-        except Exception:
-            tavily_configurada = False
+        key = get_tavily_api_key()
+        tavily_configurada = bool(key)
         if not tavily_configurada:
-            st.warning("Requiere configurar el secreto TAVILY_API_KEY en Streamlit. Si no está disponible, el Radar lo indicará sin simular búsquedas.")
-        batch_df = result_df if isinstance(result_df, pd.DataFrame) else None
+            st.warning("Requiere configurar el secreto TAVILY_API_KEY en Streamlit. No se ejecutarán búsquedas simuladas.")
+        batch_df = _active_v3_companies(result_df)
         if batch_df is None or batch_df.empty:
             st.info("Ejecuta Motor V3 para alimentar la investigación. Radar utilizará el universo activo; no requiere volver a cargar el CSV.")
         else:
@@ -274,20 +318,20 @@ def render_radar_ui(result_df, metrics, config, source_name=None, selected_entit
                     batch_kind = "Contratos / adjudicaciones de Compras MX" if batch_cols.get("kind") == "comprasmx_contracts" else "Directorio de empresas AA / VALIDAR"
                     st.caption(f"Universo activo de Motor V3 · {batch_kind} · Registros disponibles: {len(batch_df):,}.")
                     st.caption("Se consolidan empresas repetidas por RFC y se limita cada búsqueda a 20 empresas únicas del resultado activo.")
-                    unique_count = batch_df[batch_cols["name"]].astype(str).str.strip().replace("", pd.NA).dropna().nunique()
-                    n = min(20, int(unique_count))
+                    clean_names = batch_df[batch_cols["name"]].map(_clean_value)
+                    if batch_cols.get("razon"):
+                        legal_names = batch_df[batch_cols["razon"]].map(_clean_value)
+                        clean_names = clean_names.where(clean_names != "", legal_names)
+                    unique_count = int(clean_names[clean_names != ""].nunique())
+                    n = min(20, unique_count)
                     if n == 0:
                         st.warning("El archivo se pudo leer, pero no contiene empresas/proveedores identificables.")
                     limit = st.number_input("Empresas únicas a investigar en este lote", min_value=1, max_value=max(1,n), value=min(10,n), step=1, key="radar_batch_limit")
                     companies = _batch_companies(batch_df, batch_cols, int(limit))
-                    preview = pd.DataFrame([{"Empresa / proveedor": c["display_name"], "RFC": c.get("rfc") or "No disponible", "Actividad / contrato": c.get("activity") or "No disponible", "Referencia": c.get("contract_reference") or "No disponible"} for c in companies])
+                    preview = pd.DataFrame([{"Empresa / proveedor": c["display_name"], "RFC": c.get("rfc") or "No disponible", "Actividad / contrato": c.get("activity") or "No disponible", "Referencia": c.get("contract_reference") or c.get("denue_id") or "No disponible"} for c in companies])
                     st.dataframe(preview.head(5), use_container_width=True, hide_index=True)
                     if st.button("Buscar señales del lote", key="radar_batch_run", disabled=not companies):
-                        key = os.getenv("TAVILY_API_KEY", "")
-                        try:
-                            key = key or st.secrets.get("TAVILY_API_KEY", "")
-                        except Exception:
-                            pass
+                        key = get_tavily_api_key()
                         if not key:
                             st.error("No se ejecutó la búsqueda: falta configurar TAVILY_API_KEY en los secretos de la aplicación.")
                         else:
