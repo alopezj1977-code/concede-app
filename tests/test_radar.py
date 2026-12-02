@@ -6,6 +6,7 @@ from radar_store import (
     get_company_dossier,
     review_signal,
     get_run_summary,
+    get_or_create_company,
 )
 
 
@@ -231,3 +232,46 @@ def test_radar_rejects_dataframe_from_a_different_v3_run():
         pd.DataFrame([{"Run_ID": "RUN-ACTUAL", "Candidato_Comercial": True}]),
         {"run_id": "RUN-ACTUAL"},
     ) is True
+
+
+
+def test_get_or_create_company_reuses_dossier_by_denue_id(tmp_path):
+    db = str(tmp_path / "radar.sqlite3")
+    original_id = create_company(
+        db, "Empresa Original", denue_id="DENUE-REPEAT",
+        state_code="30", municipality="Xalapa",
+    )
+    reused_id, created = get_or_create_company(
+        db, "Nombre actualizado", denue_id="DENUE-REPEAT",
+        state_code="30", municipality="Xalapa",
+    )
+    assert reused_id == original_id
+    assert created is False
+    dossier = get_company_dossier(db, original_id)
+    assert dossier["company"]["display_name"] == "Empresa Original"
+
+
+def test_get_or_create_company_reuses_unambiguous_name_location(tmp_path):
+    db = str(tmp_path / "radar.sqlite3")
+    original_id = create_company(
+        db, "Empresa Sin ID", state_code="30", municipality="Xalapa"
+    )
+    reused_id, created = get_or_create_company(
+        db, "  empresa sin id  ", state_code="30", municipality="Xalapa"
+    )
+    assert reused_id == original_id
+    assert created is False
+
+
+def test_get_or_create_company_does_not_choose_between_ambiguous_dossiers(tmp_path):
+    db = str(tmp_path / "radar.sqlite3")
+    create_company(db, "Empresa Ambigua", state_code="30", municipality="Xalapa")
+    create_company(db, "Empresa Ambigua", state_code="30", municipality="Xalapa")
+    try:
+        get_or_create_company(
+            db, "Empresa Ambigua", state_code="30", municipality="Xalapa"
+        )
+    except ValueError as exc:
+        assert "más de un expediente" in str(exc)
+    else:
+        raise AssertionError("No debe elegir silenciosamente entre expedientes duplicados")
