@@ -12,14 +12,15 @@ import os
 from core import identify_columns
 
 # Streamlit secrets are not automatically exported as environment variables.
-# Load the private Neon URL into this process without printing it.
-if not os.getenv("DATABASE_URL"):
-    try:
-        _database_url = st.secrets.get("DATABASE_URL", "")
-        if _database_url:
-            os.environ["DATABASE_URL"] = str(_database_url)
-    except Exception:
-        pass
+# Load Radar's required credentials into this process without printing values.
+for _secret_name in ("DATABASE_URL", "TAVILY_API_KEY"):
+    if not os.getenv(_secret_name, "").strip():
+        try:
+            _secret_value = st.secrets.get(_secret_name, "")
+            if _secret_value:
+                os.environ[_secret_name] = str(_secret_value).strip()
+        except Exception:
+            pass
 
 
 ROOT = Path(__file__).resolve().parent
