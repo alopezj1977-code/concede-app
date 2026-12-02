@@ -146,3 +146,50 @@ def test_radar_requires_real_active_motor_v3_run():
     assert _has_active_v3_run(frame, None) is False
     assert _has_active_v3_run(frame, {"run_id": "RUN-SIN-CORRIDA"}) is False
     assert _has_active_v3_run(None, {"run_id": "CONCEDE-20261202-001"}) is False
+
+
+
+def test_radar_uses_only_active_v3_commercial_candidates_and_skips_nan():
+    import pandas as pd
+    from radar_ui import _active_v3_companies, _batch_companies, _company_columns
+
+    frame = pd.DataFrame([
+        {"ID": "1001", "NOM_ESTAB": "EMPRESA VERACRUZ 1", "RAZ_SOCIAL": "GRUPO UNO",
+         "ENTIDAD": "Veracruz", "MUNICIPIO": "Xalapa", "NOMBRE_ACT": "Logística",
+         "Candidato_Comercial": True},
+        {"ID": "1002", "NOM_ESTAB": float("nan"), "RAZ_SOCIAL": "GRUPO DOS",
+         "ENTIDAD": "Veracruz", "MUNICIPIO": "Veracruz", "NOMBRE_ACT": "Alimentos",
+         "Candidato_Comercial": True},
+        {"ID": "1003", "NOM_ESTAB": "FUERA DE COBERTURA", "RAZ_SOCIAL": "",
+         "ENTIDAD": "Nuevo León", "MUNICIPIO": "Monterrey", "NOMBRE_ACT": "Industria",
+         "Candidato_Comercial": False},
+        {"ID": "1004", "NOM_ESTAB": "nan", "RAZ_SOCIAL": "None",
+         "ENTIDAD": "Veracruz", "MUNICIPIO": "Boca del Río", "NOMBRE_ACT": "Comercio",
+         "Candidato_Comercial": True},
+    ])
+
+    active = _active_v3_companies(frame)
+    columns = _company_columns(active)
+    batch = _batch_companies(active, columns, 20)
+
+    assert len(active) == 3
+    assert [company["display_name"] for company in batch] == [
+        "EMPRESA VERACRUZ 1", "GRUPO DOS"
+    ]
+    assert [company["denue_id"] for company in batch] == ["1001", "1002"]
+    assert all(company["display_name"].casefold() not in {"nan", "none", "null"} for company in batch)
+
+
+def test_radar_batch_limit_applies_after_candidate_filter_and_identity_cleanup():
+    import pandas as pd
+    from radar_ui import _active_v3_companies, _batch_companies, _company_columns
+
+    frame = pd.DataFrame([
+        {"ID": str(i), "NOM_ESTAB": f"EMPRESA {i}", "ENTIDAD": "Veracruz",
+         "Candidato_Comercial": i < 25}
+        for i in range(30)
+    ])
+    active = _active_v3_companies(frame)
+    batch = _batch_companies(active, _company_columns(active), 20)
+    assert len(active) == 25
+    assert len(batch) == 20
