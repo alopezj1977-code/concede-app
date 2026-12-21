@@ -64,8 +64,12 @@ def render_mail_auth(config: dict[str, str]) -> str | None:
             st.query_params.clear()
             st.rerun()
         except MailDeliveryError as exc:
+            # Authorization codes are single-use. Clear the callback URL after
+            # any failed exchange so a browser refresh cannot replay the code.
+            st.query_params.clear()
             st.error(str(exc))
-            return None
+            st.info("La URL de retorno se limpió. Puedes iniciar una conexión nueva.")
+            # Continue below to render a fresh Microsoft sign-in link.
 
     token = get_cached_mail_token(config, cache)
     if token:

@@ -127,15 +127,31 @@ def complete_mail_sign_in(config, flow, auth_response, cache):
 
 
 def get_cached_mail_token(config, cache):
+    """Return a silent token only when Graph confirms the approved mailbox.
+
+    MSAL indexes cached accounts by UPN, which may differ from the mailbox
+    address. Enumerate cached accounts and verify each token against Graph
+    instead of assuming username == sender_mailbox.
+    """
     try:
         app = _client(config, cache)
-        accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX)
-        if not accounts:
-            return None
-        result = app.acquire_token_silent(GRAPH_SCOPES, account=accounts[0])
-        return result.get("access_token") if result else None
+        accounts = app.get_accounts()
     except Exception:
         return None
+
+    for account in accounts:
+        try:
+            result = app.acquire_token_silent(GRAPH_SCOPES, account=account)
+            token = result.get("access_token") if result else None
+            if not token:
+                continue
+            mailbox = get_signed_in_mailbox(token)
+            if mailbox.casefold() == APPROVED_SENDER_MAILBOX.casefold():
+                return token
+        except Exception:
+            # A stale or unrelated cached account must not block other accounts.
+            continue
+    return None
 
 
 def get_signed_in_mailbox(access_token, *, http=requests):

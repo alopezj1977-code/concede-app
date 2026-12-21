@@ -59,22 +59,35 @@ class MailingServiceTests(unittest.TestCase):
         self.assertEqual(config["workspace_id"], "consede")
         self.assertNotIn("sender_mailbox", missing)
 
-    def test_cached_token_does_not_fall_back_to_old_mailbox(self):
+    def test_cached_token_checks_graph_identity_instead_of_assuming_upn(self):
         class FakeApp:
-            def __init__(self):
-                self.requested_username = None
+            def get_accounts(self):
+                return [{"username": "comercial2@consedesoluciones.onmicrosoft.com"}]
 
-            def get_accounts(self, username=None):
-                self.requested_username = username
-                return []
+            def acquire_token_silent(self, scopes, account):
+                return {"access_token": "approved-token"}
 
-        fake_app = FakeApp()
         from unittest.mock import patch
-        with patch("mailing_service._client", return_value=fake_app):
+        with patch("mailing_service._client", return_value=FakeApp()), \
+             patch("mailing_service.get_signed_in_mailbox", return_value=APPROVED_SENDER_MAILBOX):
+            token = get_cached_mail_token(self.config, new_token_cache())
+
+        self.assertEqual(token, "approved-token")
+
+    def test_cached_token_rejects_unapproved_graph_identity(self):
+        class FakeApp:
+            def get_accounts(self):
+                return [{"username": "other@example.com"}]
+
+            def acquire_token_silent(self, scopes, account):
+                return {"access_token": "other-token"}
+
+        from unittest.mock import patch
+        with patch("mailing_service._client", return_value=FakeApp()), \
+             patch("mailing_service.get_signed_in_mailbox", return_value="other@example.com"):
             token = get_cached_mail_token(self.config, new_token_cache())
 
         self.assertIsNone(token)
-        self.assertEqual(fake_app.requested_username, "comercial2@consedesoluciones.com")
 
     def test_send_checks_graph_identity_before_delivery(self):
         graph = FakeGraph(mailbox="other@example.com")
