@@ -89,12 +89,26 @@ def protect_mail_auth_flow(config, flow):
 
 
 def restore_mail_auth_flow(config, state):
+    """Restore the stateless auth-code flow returned by Microsoft.
+
+    Streamlit may rerun or recycle the session during the external redirect, so
+    the flow is carried in an authenticated, encrypted state token. Allow up to
+    one hour for the user to complete MFA/consent, while rejecting empty or
+    tampered state values explicitly.
+    """
+    if not isinstance(state, str) or not state.strip():
+        raise MailDeliveryError(
+            "Microsoft regresó sin el parámetro de seguridad OAuth (state). "
+            "Inicia la conexión nuevamente."
+        )
     try:
-        payload = _flow_cipher(config).decrypt(state.encode("ascii"), ttl=600)
+        payload = _flow_cipher(config).decrypt(state.encode("ascii"), ttl=3600)
         flow = json.loads(payload.decode())
     except (InvalidToken, ValueError, TypeError, UnicodeError) as exc:
         raise MailDeliveryError(
-            "El estado OAuth no es válido o expiró. Inicia sesión nuevamente."
+            "No se pudo validar el estado de seguridad OAuth. "
+            "Puede haber expirado o cambiado durante el retorno de Microsoft. "
+            "Inicia la conexión nuevamente."
         ) from exc
     # The encrypted state token is the value Microsoft returns to the callback.
     flow["state"] = state
