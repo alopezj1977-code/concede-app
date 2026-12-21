@@ -152,6 +152,13 @@ def test_oauth_state_round_trip_is_encrypted_and_restorable():
     assert parse_qs(urlsplit(auth_url).query)["state"][0] == protected_state
 
 
+def test_oauth_restore_rejects_missing_state_with_actionable_error():
+    import pytest
+
+    with pytest.raises(MailDeliveryError, match="sin el parámetro de seguridad OAuth"):
+        restore_mail_auth_flow({"client_secret": "test-secret"}, "")
+
+
 def test_mailing_store_is_workspace_scoped_and_draft_lifecycle(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     db = tmp_path / "mailing.sqlite3"
