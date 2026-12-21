@@ -115,7 +115,7 @@ def complete_mail_sign_in(config, flow, auth_response, cache):
 def get_cached_mail_token(config, cache):
     try:
         app = _client(config, cache)
-        accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX) or app.get_accounts()
+        accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX)
         if not accounts:
             return None
         result = app.acquire_token_silent(GRAPH_SCOPES, account=accounts[0])
