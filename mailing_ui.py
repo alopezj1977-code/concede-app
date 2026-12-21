@@ -529,7 +529,7 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
             st.warning("Falta configurar en Streamlit Secrets: " + ", ".join(missing))
             st.code(
                 '[mailing]\ntenant_id = "..."\nclient_id = "..."\n'
-                'client_secret = "..."\nsender_mailbox = "comercial@consedesoluciones.com"\n'
+                'client_secret = "..."\nsender_mailbox = "comercial2@consedesoluciones.com"\n'
                 'workspace_id = "consede"',
                 language="toml",
             )
@@ -568,7 +568,7 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                 )
             approved = st.checkbox(
                 "Apruebo expresamente el contenido y la lista completa de destinatarios "
-                "para enviar desde comercial@consedesoluciones.com.",
+                "para enviar desde comercial2@consedesoluciones.com.",
                 key=f"concede_mail_explicit_approval_{draft['id']}",
             )
             token = st.session_state.get("concede_mail_access_token")
