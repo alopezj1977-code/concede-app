@@ -4,6 +4,8 @@ from mailing_service import (
     APPROVED_SENDER_MAILBOX,
     MailDeliveryError,
     read_mail_config,
+    get_cached_mail_token,
+    new_token_cache,
     send_graph_mail,
 )
 
@@ -56,6 +58,23 @@ class MailingServiceTests(unittest.TestCase):
         self.assertEqual(config["sender_mailbox"], "comercial@consedesoluciones.com")
         self.assertEqual(config["workspace_id"], "consede")
         self.assertNotIn("sender_mailbox", missing)
+
+    def test_cached_token_does_not_fall_back_to_old_mailbox(self):
+        class FakeApp:
+            def __init__(self):
+                self.requested_username = None
+
+            def get_accounts(self, username=None):
+                self.requested_username = username
+                return []
+
+        fake_app = FakeApp()
+        from unittest.mock import patch
+        with patch("mailing_service._client", return_value=fake_app):
+            token = get_cached_mail_token(self.config, new_token_cache())
+
+        self.assertIsNone(token)
+        self.assertEqual(fake_app.requested_username, "comercial@consedesoluciones.com")
 
     def test_send_checks_graph_identity_before_delivery(self):
         graph = FakeGraph(mailbox="other@example.com")
