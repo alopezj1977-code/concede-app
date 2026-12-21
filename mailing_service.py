@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 import msal
 import requests
 
-APPROVED_SENDER_MAILBOX = "comercial@consedesoluciones.com"
+APPROVED_SENDER_MAILBOX = "comercial2@consedesoluciones.com"
 GRAPH_SCOPES = ["Mail.Send", "User.Read"]
 MAX_CAMPAIGN_RECIPIENTS = 500
 
@@ -160,7 +160,7 @@ def send_graph_mail(config, recipients, subject, body, *, access_token, http=req
     if config.get("sender_mailbox", "").casefold() != APPROVED_SENDER_MAILBOX.casefold():
         raise MailDeliveryError(f"El remitente debe ser {APPROVED_SENDER_MAILBOX}.")
     if not access_token:
-        raise MailDeliveryError("Primero conecta Microsoft 365 con comercial@consedesoluciones.com.")
+        raise MailDeliveryError("Primero conecta Microsoft 365 con comercial2@consedesoluciones.com.")
 
     # Enforce the approved mailbox at the delivery boundary, not only in the UI.
     mailbox = get_signed_in_mailbox(access_token, http=http)
