@@ -48,6 +48,15 @@ class MailingServiceTests(unittest.TestCase):
         })
         self.assertIn("sender_mailbox", missing)
 
+
+    def test_config_accepts_consede_sender_and_defaults_consede_workspace(self):
+        config, missing = read_mail_config({
+            "mailing": {**self.config, "sender_mailbox": "comercial@consedesoluciones.com"}
+        })
+        self.assertEqual(config["sender_mailbox"], "comercial@consedesoluciones.com")
+        self.assertEqual(config["workspace_id"], "consede")
+        self.assertNotIn("sender_mailbox", missing)
+
     def test_send_checks_graph_identity_before_delivery(self):
         graph = FakeGraph(mailbox="other@example.com")
         with self.assertRaises(MailDeliveryError):
