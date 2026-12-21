@@ -47,9 +47,18 @@ def render_mail_auth(config: dict[str, str]) -> str | None:
     cache = new_token_cache(st.session_state.get("concede_mail_token_cache"))
     params = st.query_params.to_dict()
 
-    if params.get("code"):
+    # Read OAuth callback parameters directly as well as from the normalized
+    # mapping; Streamlit versions differ in how repeated/blank query values are
+    # represented after an external Microsoft redirect.
+    callback_code = st.query_params.get("code") or params.get("code")
+    callback_state = st.query_params.get("state") or params.get("state", "")
+
+    if callback_code:
+        params["code"] = callback_code
+        if callback_state:
+            params["state"] = callback_state
         try:
-            flow = restore_mail_auth_flow(config, params.get("state", ""))
+            flow = restore_mail_auth_flow(config, callback_state)
             complete_mail_sign_in(config, flow, params, cache)
             st.session_state["concede_mail_token_cache"] = cache.serialize()
             st.query_params.clear()
