@@ -95,7 +95,7 @@ def render_mail_auth(config: dict[str, str]) -> str | None:
         f'<a href="{escape(auth_url, quote=True)}" target="_top" '
         'style="display:inline-block;padding:.7rem 1rem;background:#185abd;'
         'color:white;border-radius:8px;text-decoration:none;font-weight:650">'
-        'Conectar Microsoft 365 · C@4msfts.com</a>',
+        f'Conectar Microsoft 365 · {escape(APPROVED_SENDER_MAILBOX)}</a>',
         unsafe_allow_html=True,
     )
     st.caption("Autenticación delegada. No se usan permisos de aplicación.")

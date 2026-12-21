@@ -4,7 +4,9 @@ El módulo de Mailing se incorpora como pestaña independiente. No altera `core.
 
 ## Configuración ya preparada
 
-La aplicación usa `DATABASE_URL` y la sección `[mailing]` de Streamlit Secrets. El remitente está restringido a `C@4msfts.com`. Redirect URI Web: `https://concede-motor-v3.streamlit.app/`.
+La aplicación usa `DATABASE_URL` y la sección `[mailing]` de Streamlit Secrets. El remitente está restringido a `comercial2@consedesoluciones.com` y el workspace predeterminado es `consede`. Redirect URI Web: `https://concede-motor-v3.streamlit.app/`.
+
+En Streamlit Secrets, configura `[mailing]` con `sender_mailbox = "comercial2@consedesoluciones.com"` y `workspace_id = "consede"`. Mantén `tenant_id`, `client_id` y `client_secret` de la aplicación Microsoft Entra autorizada; no guardes secretos en GitHub. El buzón debe existir y poder autenticarse en el mismo tenant.
 
 Permisos delegados Microsoft Graph: `User.Read` y `Mail.Send`. No se requieren permisos de aplicación.
 

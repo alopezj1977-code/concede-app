@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 import msal
 import requests
 
-APPROVED_SENDER_MAILBOX = "C@4msfts.com"
+APPROVED_SENDER_MAILBOX = "comercial2@consedesoluciones.com"
 GRAPH_SCOPES = ["Mail.Send", "User.Read"]
 MAX_CAMPAIGN_RECIPIENTS = 500
 
@@ -28,7 +28,7 @@ def read_mail_config(secrets: Any) -> tuple[dict[str, str], list[str]]:
     keys = ("tenant_id", "client_id", "client_secret", "sender_mailbox")
     config = {key: str(raw.get(key, "")).strip() for key in keys}
     config["redirect_uri"] = str(raw.get("redirect_uri", "")).strip()
-    config["workspace_id"] = str(raw.get("workspace_id", "4msfts")).strip() or "4msfts"
+    config["workspace_id"] = str(raw.get("workspace_id", "consede")).strip() or "consede"
     missing = [key for key, value in config.items() if key != "redirect_uri" and not value]
     if config.get("sender_mailbox", "").casefold() != APPROVED_SENDER_MAILBOX.casefold():
         if "sender_mailbox" not in missing:
@@ -115,7 +115,7 @@ def complete_mail_sign_in(config, flow, auth_response, cache):
 def get_cached_mail_token(config, cache):
     try:
         app = _client(config, cache)
-        accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX) or app.get_accounts()
+        accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX)
         if not accounts:
             return None
         result = app.acquire_token_silent(GRAPH_SCOPES, account=accounts[0])
@@ -160,7 +160,7 @@ def send_graph_mail(config, recipients, subject, body, *, access_token, http=req
     if config.get("sender_mailbox", "").casefold() != APPROVED_SENDER_MAILBOX.casefold():
         raise MailDeliveryError(f"El remitente debe ser {APPROVED_SENDER_MAILBOX}.")
     if not access_token:
-        raise MailDeliveryError("Primero conecta Microsoft 365 con C@4msfts.com.")
+        raise MailDeliveryError("Primero conecta Microsoft 365 con comercial2@consedesoluciones.com.")
 
     # Enforce the approved mailbox at the delivery boundary, not only in the UI.
     mailbox = get_signed_in_mailbox(access_token, http=http)
