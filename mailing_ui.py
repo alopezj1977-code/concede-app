@@ -498,6 +498,17 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
             )
             subject = st.text_input("Asunto", key="concede_mail_subject")
             body = st.text_area("Mensaje", height=230, key="concede_mail_body")
+            st.caption("Textos alternos opcionales: solo se usan cuando la plantilla incluye la variable correspondiente y el contacto no tiene ese dato.")
+            alternate_name = st.text_input(
+                "Texto alterno para {{nombre}}",
+                key="concede_mail_alternate_name",
+                placeholder="Ej. equipo de compras",
+            )
+            alternate_company = st.text_input(
+                "Texto alterno para {{empresa}}",
+                key="concede_mail_alternate_company",
+                placeholder="Ej. su organización",
+            )
             if selected:
                 selected_rows = eligible[
                     eligible["correo"].isin([options[item] for item in selected])
@@ -520,6 +531,10 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                         "subject": subject.strip(),
                         "body": body.strip(),
                         "recipients": [options[item] for item in selected],
+                        "alternates": {
+                            "nombre": alternate_name.strip(),
+                            "empresa": alternate_company.strip(),
+                        },
                     }
                     try:
                         save_draft(workspace_id, draft)
