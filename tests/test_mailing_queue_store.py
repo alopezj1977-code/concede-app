@@ -2,7 +2,7 @@ import pytest
 from mailing_store import (
     ensure_schema, set_sender_settings, get_sender_settings, enqueue_campaign,
     list_deliveries, next_pending_delivery, finish_delivery, count_sender_accepted_24h,
-    add_suppression, is_suppressed, mark_interrupted_deliveries_for_review,
+    add_suppression, is_suppressed, mark_interrupted_deliveries_for_review, defer_delivery,
 )
 
 
@@ -46,3 +46,18 @@ def test_interrupted_inflight_delivery_moves_to_review_and_is_not_requeued(tmp_p
     assert mark_interrupted_deliveries_for_review("consede","comercial2@consedesoluciones.com",db_path=db) == 1
     assert list_deliveries("consede",db_path=db)[0]["status"] == "REVISAR"
     assert next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db) is None
+
+
+
+def test_http_429_defer_returns_delivery_to_pending_with_retry_after(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede","comercial2@consedesoluciones.com",50,15,False,"legal",True,db_path=db)
+    draft = {"id":"c3","subject":"S","body":"B","recipients":["a@example.com"]}
+    enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"a@example.com","contacto":"Ana","empresa":"Acme"}],db_path=db)
+    item = next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db)
+    defer_delivery("consede",item["delivery_id"],"Retry-After: 120",db_path=db)
+    row = list_deliveries("consede",db_path=db)[0]
+    assert row["status"] == "PENDIENTE"
+    assert row["error_detail"] == "Retry-After: 120"
