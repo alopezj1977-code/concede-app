@@ -497,6 +497,16 @@ def finish_delivery(workspace_id, delivery_id, status, graph_status=None, error_
             (status,graph_status,str(error_code)[:80],str(error_detail)[:500],sent,now,str(workspace_id),str(delivery_id)))
 
 
+def defer_delivery(workspace_id, delivery_id, error_detail="", db_path=None):
+    """Return HTTP 429 deliveries to PENDIENTE; never mark them failed."""
+    now = _now()
+    with _connect(db_path) as (con, postgres):
+        con.execute(_sql("""UPDATE mailing_deliveries SET status='PENDIENTE',graph_status=429,
+            error_code='RATE_LIMIT',error_detail=?,updated_at=?
+            WHERE workspace_id=? AND delivery_id=? AND status='ENVIANDO'""", postgres),
+            (str(error_detail)[:500], now, str(workspace_id), str(delivery_id)))
+
+
 def add_suppression(workspace_id, email, reason, source="", db_path=None):
     allowed = {"BAJA_SOLICITADA","REBOTE_PERMANENTE","EXCLUSION_ADMINISTRATIVA"}
     reason = str(reason).upper()
