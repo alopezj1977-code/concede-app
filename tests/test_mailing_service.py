@@ -74,7 +74,11 @@ class MailingServiceTests(unittest.TestCase):
             token = get_cached_mail_token(self.config, new_token_cache())
 
         self.assertIsNone(token)
-        self.assertEqual(fake_app.requested_username, "comercial2@consedesoluciones.com")
+        self.assertEqual(
+            fake_app.requested_username,
+            None,
+            "La última consulta debe incluir la búsqueda general de cuentas en caché.",
+        )
 
     def test_send_checks_graph_identity_before_delivery(self):
         graph = FakeGraph(mailbox="other@example.com")
