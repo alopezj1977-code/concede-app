@@ -587,7 +587,7 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                 footer_value = st.text_area("Pie legal aprobado", value=settings.get("legal_footer", ""), height=120)
                 legal_ok = st.checkbox("Confirmo que el pie legal contiene los datos reales y fue revisado jurídicamente.", value=bool(settings.get("legal_approved", False)))
                 internal_test_enabled = st.checkbox("Modo de prueba interna (solo destinatarios autorizados)", value=bool(get_internal_test_allowlist(workspace_id, sender)))
-                internal_test_recipients = st.text_area("Lista de correos internos autorizados por César (uno por línea)", value="\\n".join(get_internal_test_allowlist(workspace_id, sender)))
+                internal_test_recipients = st.text_area("Lista de correos internos autorizados por César (uno por línea)", value="\n".join(get_internal_test_allowlist(workspace_id, sender)))
                 paused_value = st.checkbox("Pausar este buzón", value=bool(settings.get("paused", False)))
                 save_sender = st.form_submit_button("Guardar configuración del buzón")
             if save_sender:
