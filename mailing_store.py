@@ -73,7 +73,7 @@ MAILING_SCHEMA = (
         UNIQUE(workspace_id, denue_id, email)
     )""",
     """CREATE INDEX IF NOT EXISTS ix_mailing_public_emails_workspace
-       ON mailing_public_emails(workspace_id, company)""",,
+       ON mailing_public_emails(workspace_id, company)""",
     """CREATE TABLE IF NOT EXISTS mailing_deliveries (
         delivery_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
         sender_mailbox TEXT NOT NULL, campaign_id TEXT NOT NULL,
