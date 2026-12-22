@@ -96,7 +96,7 @@ MAILING_SCHEMA = (
         workspace_id TEXT NOT NULL, sender_mailbox TEXT NOT NULL,
         daily_cap INTEGER NOT NULL DEFAULT 50,
         min_interval_seconds INTEGER NOT NULL DEFAULT 15,
-        paused INTEGER NOT NULL DEFAULT 0, last_sent_at TEXT,
+        paused INTEGER NOT NULL DEFAULT 0, last_sent_at TEXT,\n        legal_footer TEXT NOT NULL DEFAULT '', legal_approved INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(workspace_id, sender_mailbox)
     )""",
     """CREATE TABLE IF NOT EXISTS mailing_email_checks (
