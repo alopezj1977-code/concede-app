@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+import time
 
 import pandas as pd
 import streamlit as st
@@ -18,7 +19,11 @@ from mailing_service import (
     describe_mail_config,
     verify_app_credentials,
     send_graph_mail,
+    send_single_graph_mail,
 )
+from mailing_verification import verify_email_list
+from mailing_queue import within_send_window, remaining_daily_quota
+
 from mailing_store import (
     ensure_schema,
     get_latest_draft,
@@ -31,6 +36,9 @@ from mailing_store import (
     upsert_enrichment_records,
     upsert_public_emails,
     validate_campaign_recipients,
+    get_sender_settings, set_sender_settings, enqueue_campaign, list_deliveries,
+    count_sender_accepted_24h, next_pending_delivery, finish_delivery,
+    add_suppression, list_suppressions, is_suppressed, save_email_checks,
 )
 
 _TRUE = {"SI", "SÍ", "TRUE", "1", "AUTORIZADO", "YES", "Y"}
@@ -563,79 +571,122 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
 
     with send_tab:
         draft = st.session_state.get("concede_mail_draft")
-        if not draft:
-            st.info("No hay un borrador listo para aprobación.")
-        else:
+        sender = APPROVED_SENDER_MAILBOX
+        settings = get_sender_settings(workspace_id, sender) if persistent_neon else {
+            "daily_cap": 50, "min_interval_seconds": 15, "paused": True,
+            "legal_footer": "", "legal_approved": False
+        }
+        st.markdown("**Política de envío por buzón**")
+        st.caption(f"Remitente: {sender} · Tope configurado: {settings['daily_cap']} en ventana móvil de 24 horas.")
+        if draft:
             st.markdown(f"**{draft['name']}**")
-            st.write(
-                f"Remitente: {APPROVED_SENDER_MAILBOX} · "
-                f"Destinatarios: {len(draft['recipients'])}"
-            )
-            st.dataframe(
-                st.session_state["concede_mail_contacts"].loc[
-                    st.session_state["concede_mail_contacts"]["correo"].isin(
-                        draft["recipients"]
-                    ),
-                    ["empresa", "contacto", "correo", "fuente"],
-                ],
-                use_container_width=True,
-                hide_index=True,
-            )
-            st.text(f"Asunto: {draft['subject']}\n\n{draft['body']}")
-            st.warning(
-                "El envío ocurre solo al pulsar el botón final. "
-                "Los destinatarios se envían en copia oculta (BCC)."
-            )
-            if not persistent_neon:
-                st.error(
-                    "Envío bloqueado: Mailing requiere persistencia Neon activa. "
-                    "No se permite operar campañas desde la base SQLite local."
+            st.write(f"Destinatarios: {len(draft['recipients'])}")
+            contacts_df = st.session_state["concede_mail_contacts"]
+            selected_rows = contacts_df[contacts_df["correo"].isin(draft["recipients"])]
+            st.dataframe(selected_rows[["empresa", "contacto", "correo", "fuente"]], use_container_width=True, hide_index=True)
+            preview = selected_rows.head(3).copy()
+            if not preview.empty:
+                preview["mensaje"] = preview.apply(
+                    lambda row: draft["body"].replace("{{nombre}}", str(row["contacto"]) or "Hola").replace("{{empresa}}", str(row["empresa"]) or "tu empresa"),
+                    axis=1,
                 )
+                st.markdown("**Vista previa personalizada**")
+                st.dataframe(preview[["correo", "mensaje"]], use_container_width=True, hide_index=True)
             approved = st.checkbox(
-                "Apruebo expresamente el contenido y la lista completa de destinatarios "
-                "para enviar desde comercial2@consedesoluciones.com.",
+                "Apruebo el contenido y la lista para preparar la cola.",
                 key=f"concede_mail_explicit_approval_{draft['id']}",
             )
+            if st.button("Verificar correos y preparar cola", type="primary", disabled=(not approved or not persistent_neon)):
+                try:
+                    checks = verify_email_list(draft["recipients"])
+                    save_email_checks(workspace_id, [
+                        {"email": x["email"], "check_type": "MX", "result": x["result"], "source": x["reason"]}
+                        for x in checks
+                    ])
+                    bad = [x for x in checks if not x["valid"]]
+                    suppressed = [e for e in draft["recipients"] if is_suppressed(workspace_id, e)]
+                    allowed, blocked = validate_campaign_recipients(workspace_id, draft["recipients"])
+                    if bad or suppressed or blocked or len(allowed) != len(draft["recipients"]):
+                        st.error(f"Cola bloqueada: {len(bad)} inválidos/no verificados, {len(suppressed)} suprimidos y {len(blocked)} no aptos.")
+                    else:
+                        inserted = enqueue_campaign(workspace_id, sender, draft, contacts_df.to_dict("records"))
+                        st.success(f"Verificación completada. {inserted} destinatario(s) incorporado(s) a la cola.")
+                except Exception as exc:
+                    st.error(f"No se pudo verificar o preparar la cola: {exc}")
+        else:
+            st.info("No hay un borrador listo para aprobación.")
+
+        st.divider()
+        st.markdown("**Lista de bajas**")
+        with st.form("concede_mailing_suppression_form"):
+            suppression_email = st.text_input("Correo a excluir")
+            suppression_reason = st.selectbox("Motivo", ["BAJA_SOLICITADA", "REBOTE_PERMANENTE", "EXCLUSION_ADMINISTRATIVA"])
+            suppression_source = st.text_input("Fuente / nota")
+            suppression_submit = st.form_submit_button("Registrar baja")
+        if suppression_submit:
+            try:
+                add_suppression(workspace_id, suppression_email, suppression_reason, suppression_source)
+                st.success("Dirección agregada a la lista de supresión.")
+            except Exception as exc:
+                st.error(f"No se pudo registrar la baja: {exc}")
+        suppressions = list_suppressions(workspace_id) if persistent_neon else []
+        if suppressions:
+            st.dataframe(pd.DataFrame(suppressions), use_container_width=True, hide_index=True)
+
+        st.divider()
+        st.markdown("**Cola y ejecución**")
+        deliveries = list_deliveries(workspace_id) if persistent_neon else []
+        if deliveries:
+            st.dataframe(pd.DataFrame(deliveries), use_container_width=True, hide_index=True)
+            accepted_24h = count_sender_accepted_24h(workspace_id, sender) if persistent_neon else 0
+            remaining = remaining_daily_quota(settings["daily_cap"], accepted_24h)
+            st.metric("Cupo restante del buzón (24 horas)", remaining)
             token = st.session_state.get("concede_mail_access_token")
             if not token:
-                st.info("Conecta Microsoft 365 en la pestaña correspondiente antes de enviar.")
+                st.info("Conecta Microsoft 365 antes de iniciar el lote.")
+            if not settings.get("legal_approved", False):
+                st.warning("Envíos externos bloqueados: el pie legal real todavía no está aprobado.")
             if st.button(
-                "Enviar campaña aprobada",
-                type="primary",
-                disabled=(not approved or not token or not persistent_neon),
+                "Enviar lote de hoy", type="primary",
+                disabled=(not token or not persistent_neon or settings.get("paused", False)
+                          or not settings.get("legal_approved", False) or remaining <= 0
+                          or not within_send_window()),
             ):
+                progress = st.progress(0)
+                status = st.empty()
+                sent = 0
                 try:
-                    allowed, blocked = validate_campaign_recipients(
-                        workspace_id, draft["recipients"]
-                    )
-                    if blocked or len(allowed) != len(draft["recipients"]):
-                        raise MailDeliveryError(
-                            "Envío bloqueado: hay destinatarios que ya no pertenecen a la base apta "
-                            "o cuya fuente dejó de estar disponible. Revisa la campaña antes de continuar."
-                        )
-                    outcome = send_graph_mail(
-                        mail_config,
-                        draft["recipients"],
-                        draft["subject"],
-                        draft["body"],
-                        access_token=token,
-                    )
-                    st.session_state["concede_mail_last_send"] = {
-                        "campaign": draft["name"],
-                        "recipient_count": outcome["recipient_count"],
-                        "status": "ACEPTADO_POR_GRAPH",
-                    }
-                    st.session_state["concede_mail_draft"] = None
-                    try:
-                        mark_accepted(workspace_id, draft["id"])
-                        st.success(
-                            f"Microsoft Graph aceptó el envío a {outcome['recipient_count']} "
-                            "destinatario(s). HTTP 202 confirma aceptación, no entrega final."
-                        )
-                    except Exception as exc:
-                        st.warning(
-                            "Microsoft Graph aceptó el envío, pero no se pudo actualizar "
-                            f"el historial de Neon: {exc}. No reenvíes sin revisar Elementos enviados."
-                        )
-                except MailDeliveryError as exc:
-                    st.error(str(exc))
+                    while sent < remaining:
+                        item = next_pending_delivery(workspace_id, sender)
+                        if not item:
+                            break
+                        try:
+                            if is_suppressed(workspace_id, item["email"]):
+                                finish_delivery(workspace_id, item["delivery_id"], "OMITIDO_BAJA")
+                                continue
+                            allowed, blocked = validate_campaign_recipients(workspace_id, [item["email"]])
+                            if blocked or not allowed:
+                                finish_delivery(workspace_id, item["delivery_id"], "OMITIDO_NO_APTO")
+                                continue
+                            send_single_graph_mail(mail_config, item["email"], item["subject"], item["body"], access_token=token)
+                            finish_delivery(workspace_id, item["delivery_id"], "ACEPTADO", 202)
+                            sent += 1
+                            status.info(f"Aceptado por Microsoft: {sent} · {item['email']}")
+                            progress.progress(min(1.0, sent / max(1, remaining)))
+                            if sent < remaining:
+                                time.sleep(settings["min_interval_seconds"])
+                        except MailDeliveryError as exc:
+                            message = str(exc)
+                            if "HTTP 429" in message:
+                                finish_delivery(workspace_id, item["delivery_id"], "FALLIDO", 429, "RATE_LIMIT", message)
+                            elif "HTTP 401" in message or "HTTP 403" in message:
+                                finish_delivery(workspace_id, item["delivery_id"], "FALLIDO", None, "AUTH_OR_POLICY", message)
+                            else:
+                                finish_delivery(workspace_id, item["delivery_id"], "REVISAR", None, "UNCERTAIN", message)
+                            break
+                    st.success(f"Lote finalizado. Mensajes aceptados por Microsoft: {sent}.")
+                except Exception as exc:
+                    st.error(f"El lote se detuvo por una incidencia: {exc}")
+            st.caption("Mantén esta pestaña abierta. Los resultados dudosos quedan en REVISAR y nunca se reenvían automáticamente.")
+        else:
+            st.info("Todavía no hay destinatarios en la cola.")
