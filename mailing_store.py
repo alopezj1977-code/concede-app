@@ -10,7 +10,7 @@ import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 
@@ -448,7 +448,7 @@ def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, db_path=None
         for email in dict.fromkeys(str(x).strip().lower() for x in draft.get("recipients", [])):
             c = by_email.get(email, {})
             body = str(draft.get("body","")).replace("{{nombre}}", str(c.get("contacto","")).strip() or "Hola").replace("{{empresa}}", str(c.get("empresa","")).strip() or "tu empresa")
-            body = body.rstrip() + "\\n\\n" + str(settings["legal_footer"]).strip()
+            body = body.rstrip() + "\n\n" + str(settings["legal_footer"]).strip()
             statement = """INSERT INTO mailing_deliveries(delivery_id,workspace_id,sender_mailbox,campaign_id,email,company,contact_name,subject,body,status,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,'PENDIENTE',?,?) ON CONFLICT(workspace_id,campaign_id,email) DO NOTHING"""
             cur = con.execute(_sql(statement, postgres), (str(uuid.uuid4()),str(workspace_id),str(sender_mailbox).lower(),str(draft["id"]),email,str(c.get("empresa","")),str(c.get("contacto","")),str(draft.get("subject","")),body,now,now))
@@ -472,7 +472,7 @@ def count_sender_accepted_24h(workspace_id, sender_mailbox, db_path=None):
         row = con.execute(_sql("""SELECT COUNT(*) AS total FROM mailing_deliveries
             WHERE workspace_id=? AND sender_mailbox=? AND status='ACEPTADO'
             AND sent_at >= ?""", postgres),
-            (str(workspace_id),str(sender_mailbox).lower(), (datetime.now(timezone.utc)-__import__('datetime').timedelta(hours=24)).isoformat())).fetchone()
+            (str(workspace_id),str(sender_mailbox).lower(), (datetime.now(timezone.utc)-timedelta(hours=24)).isoformat())).fetchone()
     return int(row["total"])
 
 
