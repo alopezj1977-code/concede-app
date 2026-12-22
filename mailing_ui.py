@@ -15,6 +15,8 @@ from mailing_service import (
     APPROVED_SENDER_MAILBOX,
     MailDeliveryError,
     read_mail_config,
+    describe_mail_config,
+    verify_app_credentials,
     send_graph_mail,
 )
 from mailing_store import (
@@ -525,6 +527,29 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
     with m365_tab:
         st.markdown("**Buzón institucional autorizado**")
         st.write(f"Remitente permitido: **{APPROVED_SENDER_MAILBOX}**")
+
+        with st.expander("Diagnóstico de configuración (sin secretos)"):
+            diagnostics = describe_mail_config(mail_config)
+            st.json(diagnostics)
+            if diagnostics["secret_looks_like_guid"]:
+                st.warning(
+                    "El valor configurado parece un Secret ID, no el Value. "
+                    "No se muestra ningún carácter del secreto."
+                )
+            if st.button("Verificar credenciales de la aplicación", key="concede_verify_app_credentials"):
+                with st.spinner("Validando tenant, client_id y secreto con Microsoft Entra…"):
+                    verification = verify_app_credentials(mail_config)
+                if verification["ok"]:
+                    st.success("Entra aceptó tenant, client_id y secreto.")
+                else:
+                    aadsts = verification.get("aadsts") or "código no disponible"
+                    st.error(f"Entra rechazó las credenciales: {aadsts}.")
+                    if diagnostics["secret_looks_like_guid"]:
+                        st.warning(
+                            "El valor configurado parece un Secret ID, no el Value."
+                        )
+                    st.caption(verification.get("error", ""))
+
         if missing:
             st.warning("Falta configurar en Streamlit Secrets: " + ", ".join(missing))
             st.code(
