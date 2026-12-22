@@ -141,7 +141,7 @@ def verify_app_credentials(config):
         token = result.pop("access_token", None)
         # Deliberately discard the token; it is never persisted, logged or returned.
         del token
-        if result.get("error") or result.get("error_description"):
+        if result.get("error") or result.get("error_description") or not result.get("access_token"):
             message = format_oauth_error(
                 result.get("error"), result.get("error_description")
             )
@@ -153,7 +153,7 @@ def verify_app_credentials(config):
             }
         return {"ok": True, "aadsts": None, "error": ""}
     except Exception as exc:
-        message = format_oauth_error(type(exc).__name__, str(exc))
+        message = format_oauth_error(type(exc).__name__, "")
         aadsts = re.search(r"\bAADSTS\d+\b", message, flags=re.IGNORECASE)
         return {
             "ok": False,
@@ -184,7 +184,7 @@ def describe_mail_config(config):
         "secret_looks_like_guid": guid_secret,
         "secret_contains_internal_spaces": any(ch.isspace() and ch not in "\r\n" for ch in secret),
         "secret_contains_quotes": "'" in secret or '"' in secret,
-        "secret_contains_newlines": "\\n" in secret or "\\r" in secret,
+        "secret_contains_newlines": "\n" in secret or "\r" in secret,
         "client_id_last4": str(config.get("client_id") or "")[-4:],
         "tenant_id_last4": str(config.get("tenant_id") or "")[-4:],
         "redirect_uri_effective": redirect_uri,
