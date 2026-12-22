@@ -151,6 +151,15 @@ def priority_counts(df):
 # SIDEBAR — CONFIGURACIÓN DE CORRIDA
 # ============================================================
 
+# Microsoft redirects to the app root. Route the callback to Mailing before
+# rendering the navigation widget, regardless of the user's previous module.
+_oauth_callback = any(
+    st.query_params.get(key)
+    for key in ("code", "error", "error_description")
+)
+if _oauth_callback:
+    st.session_state["concede_main_navigation"] = "Mailing"
+
 with st.sidebar:
     st.markdown("## 4MSFTS")
     st.caption("COMMERCIAL INTELLIGENCE")
