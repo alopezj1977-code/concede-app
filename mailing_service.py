@@ -6,6 +6,9 @@ from urllib.parse import quote, urlsplit, urlunsplit, parse_qsl, urlencode
 import base64
 import hashlib
 import json
+import logging
+import re
+import subprocess
 
 from cryptography.fernet import Fernet, InvalidToken
 import msal
@@ -121,9 +124,74 @@ def complete_mail_sign_in(config, flow, auth_response, cache):
     except Exception as exc:
         raise MailDeliveryError("Microsoft no pudo completar la autenticación.") from exc
     if not result.get("access_token"):
-        detail = result.get("error_description") or result.get("error") or "Error de autenticación"
-        raise MailDeliveryError(f"Microsoft Graph no autorizó la sesión: {detail[:400]}")
+        safe_detail = format_oauth_error(
+            result.get("error"), result.get("error_description")
+        )
+        raise MailDeliveryError(safe_detail)
     return result
+
+
+def verify_app_credentials(config):
+    """Validate the configured Entra app credentials without retaining its token."""
+    try:
+        app = _client(config, None)
+        result = app.acquire_token_for_client(
+            scopes=["https://graph.microsoft.com/.default"]
+        ) or {}
+        token = result.pop("access_token", None)
+        # Deliberately discard the token; it is never persisted, logged or returned.
+        del token
+        if result.get("error") or result.get("error_description"):
+            message = format_oauth_error(
+                result.get("error"), result.get("error_description")
+            )
+            aadsts = re.search(r"\bAADSTS\d+\b", message, flags=re.IGNORECASE)
+            return {
+                "ok": False,
+                "aadsts": aadsts.group(0) if aadsts else None,
+                "error": message,
+            }
+        return {"ok": True, "aadsts": None, "error": ""}
+    except Exception as exc:
+        message = format_oauth_error(type(exc).__name__, str(exc))
+        aadsts = re.search(r"\bAADSTS\d+\b", message, flags=re.IGNORECASE)
+        return {
+            "ok": False,
+            "aadsts": aadsts.group(0) if aadsts else None,
+            "error": message,
+        }
+
+
+def describe_mail_config(config):
+    """Return safe configuration metadata; never return or echo secret characters."""
+    secret = str(config.get("client_secret") or "")
+    guid_secret = bool(re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", secret
+    ))
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, timeout=2, check=True,
+        ).stdout.strip() or "desconocido"
+    except Exception:
+        commit = "desconocido"
+    redirect_uri = str(config.get("redirect_uri") or "").strip()
+    if not redirect_uri:
+        redirect_uri = "URL pública activa de Streamlit (derivada en runtime)"
+    return {
+        "secret_length": len(secret),
+        "secret_looks_like_guid": guid_secret,
+        "secret_contains_internal_spaces": any(ch.isspace() and ch not in "\r\n" for ch in secret),
+        "secret_contains_quotes": "'" in secret or '"' in secret,
+        "secret_contains_newlines": "\\n" in secret or "\\r" in secret,
+        "client_id_last4": str(config.get("client_id") or "")[-4:],
+        "tenant_id_last4": str(config.get("tenant_id") or "")[-4:],
+        "redirect_uri_effective": redirect_uri,
+        "sender_mailbox": str(config.get("sender_mailbox") or ""),
+        "workspace_id": str(config.get("workspace_id") or "consede"),
+        "deployed_commit": commit,
+    }
 
 
 def get_cached_mail_token(config, cache):
@@ -144,12 +212,19 @@ def get_cached_mail_token(config, cache):
                 continue
             try:
                 mailbox = get_signed_in_mailbox(token)
-            except MailDeliveryError:
+            except MailDeliveryError as exc:
+                logging.warning(
+                    "Mail cached-account Graph validation failed (%s).",
+                    type(exc).__name__,
+                )
                 continue
             if mailbox.casefold() == APPROVED_SENDER_MAILBOX.casefold():
                 return token
         return None
-    except Exception:
+    except Exception as exc:
+        logging.warning(
+            "Mail cached-token lookup failed (%s).", type(exc).__name__
+        )
         return None
 
 
