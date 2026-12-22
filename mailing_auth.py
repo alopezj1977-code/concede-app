@@ -53,19 +53,34 @@ def render_mail_auth(config: dict[str, str]) -> str | None:
     callback_code = st.query_params.get("code") or params.get("code")
     callback_state = st.query_params.get("state") or params.get("state", "")
 
-    if callback_code:
-        params["code"] = callback_code
-        if callback_state:
-            params["state"] = callback_state
+    callback_error = st.query_params.get("error") or params.get("error")
+    callback_description = st.query_params.get("error_description") or params.get("error_description", "")
+
+    if callback_code or callback_error:
         try:
+            if callback_error:
+                # Microsoft error responses must be consumed just like successful callbacks.
+                from mailing_service import format_oauth_error
+                raise MailDeliveryError(format_oauth_error(callback_error, callback_description))
+            params["code"] = callback_code
+            if callback_state:
+                params["state"] = callback_state
             flow = restore_mail_auth_flow(config, callback_state)
             complete_mail_sign_in(config, flow, params, cache)
             st.session_state["concede_mail_token_cache"] = cache.serialize()
+            st.session_state.pop("concede_mail_auth_error", None)
             st.query_params.clear()
             st.rerun()
         except MailDeliveryError as exc:
-            st.error(str(exc))
-            return None
+            # Consume a failed callback once. Leaving code/state in the URL causes
+            # Streamlit reruns to submit an already-used authorization code again.
+            st.session_state["concede_mail_auth_error"] = str(exc)
+            st.query_params.clear()
+            st.rerun()
+
+    pending_error = st.session_state.pop("concede_mail_auth_error", None)
+    if pending_error:
+        st.error(pending_error)
 
     token = get_cached_mail_token(config, cache)
     if token:

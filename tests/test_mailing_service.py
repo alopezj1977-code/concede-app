@@ -62,10 +62,10 @@ class MailingServiceTests(unittest.TestCase):
     def test_cached_token_does_not_fall_back_to_old_mailbox(self):
         class FakeApp:
             def __init__(self):
-                self.requested_username = None
+                self.requested_usernames = []
 
             def get_accounts(self, username=None):
-                self.requested_username = username
+                self.requested_usernames.append(username)
                 return []
 
         fake_app = FakeApp()
@@ -74,7 +74,10 @@ class MailingServiceTests(unittest.TestCase):
             token = get_cached_mail_token(self.config, new_token_cache())
 
         self.assertIsNone(token)
-        self.assertEqual(fake_app.requested_username, "comercial2@consedesoluciones.com")
+        self.assertEqual(
+            fake_app.requested_usernames,
+            ["comercial2@consedesoluciones.com", None],
+        )
 
     def test_send_checks_graph_identity_before_delivery(self):
         graph = FakeGraph(mailbox="other@example.com")
@@ -217,3 +220,75 @@ def test_campaign_rechecks_current_consent_before_send(tmp_path, monkeypatch):
     )
     assert allowed == []
     assert blocked == ["persona@example.com"]
+
+
+def test_cached_token_falls_back_to_accounts_and_verifies_graph_mailbox(monkeypatch):
+    from unittest.mock import patch
+
+    class FakeApp:
+        def __init__(self):
+            self.accounts_requested = []
+
+        def get_accounts(self, username=None):
+            self.accounts_requested.append(username)
+            if username:
+                return []
+            return [{"username": "entra-upn@tenant.onmicrosoft.com"}]
+
+        def acquire_token_silent(self, scopes, account):
+            return {"access_token": "verified-token"}
+
+    fake_app = FakeApp()
+    with patch("mailing_service._client", return_value=fake_app), patch(
+        "mailing_service.get_signed_in_mailbox",
+        return_value=APPROVED_SENDER_MAILBOX,
+    ):
+        token = get_cached_mail_token(
+            {
+                "tenant_id": "tenant",
+                "client_id": "client",
+                "client_secret": "test-secret",
+            },
+            new_token_cache(),
+        )
+
+    assert token == "verified-token"
+    assert fake_app.accounts_requested == [APPROVED_SENDER_MAILBOX, None]
+
+
+def test_cached_token_rejects_account_when_graph_mailbox_is_not_approved():
+    from unittest.mock import patch
+
+    class FakeApp:
+        def get_accounts(self, username=None):
+            return [{"username": "someone-else@tenant.onmicrosoft.com"}]
+
+        def acquire_token_silent(self, scopes, account):
+            return {"access_token": "wrong-account-token"}
+
+    with patch("mailing_service._client", return_value=FakeApp()), patch(
+        "mailing_service.get_signed_in_mailbox",
+        return_value="someone-else@tenant.onmicrosoft.com",
+    ):
+        token = get_cached_mail_token(
+            {
+                "tenant_id": "tenant",
+                "client_id": "client",
+                "client_secret": "test-secret",
+            },
+            new_token_cache(),
+        )
+
+    assert token is None
+
+
+def test_oauth_error_formatter_keeps_aad_code_without_raw_description():
+    from mailing_service import format_oauth_error
+
+    message = format_oauth_error(
+        "invalid_client",
+        "AADSTS7000215: invalid secret value SECRET_SHOULD_NOT_APPEAR",
+    )
+
+    assert "AADSTS7000215" in message
+    assert "SECRET_SHOULD_NOT_APPEAR" not in message
