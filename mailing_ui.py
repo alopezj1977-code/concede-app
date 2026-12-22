@@ -578,6 +578,20 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
         }
         st.markdown("**Política de envío por buzón**")
         st.caption(f"Remitente: {sender} · Tope configurado: {settings['daily_cap']} en ventana móvil de 24 horas.")
+        with st.expander("Configuración del remitente y pie legal"):
+            with st.form("concede_sender_settings_form"):
+                cap_value = st.number_input("Tope diario del buzón", min_value=1, max_value=200, value=int(settings["daily_cap"]), step=1)
+                interval_value = st.number_input("Pausa entre correos (segundos)", min_value=15, max_value=3600, value=max(15, int(settings["min_interval_seconds"])), step=5)
+                footer_value = st.text_area("Pie legal aprobado", value=settings.get("legal_footer", ""), height=120)
+                legal_ok = st.checkbox("Confirmo que el pie legal contiene los datos reales y fue revisado jurídicamente.", value=bool(settings.get("legal_approved", False)))
+                save_sender = st.form_submit_button("Guardar configuración del buzón")
+            if save_sender:
+                try:
+                    set_sender_settings(workspace_id, sender, int(cap_value), int(interval_value), False, footer_value, legal_ok)
+                    st.success("Configuración del buzón guardada.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"No se pudo guardar la configuración: {exc}")
         if draft:
             st.markdown(f"**{draft['name']}**")
             st.write(f"Destinatarios: {len(draft['recipients'])}")
