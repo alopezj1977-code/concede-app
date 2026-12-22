@@ -292,3 +292,105 @@ def test_oauth_error_formatter_keeps_aad_code_without_raw_description():
 
     assert "AADSTS7000215" in message
     assert "SECRET_SHOULD_NOT_APPEAR" not in message
+
+
+
+def test_describe_mail_config_never_exposes_secret_fragments():
+    from mailing_service import describe_mail_config
+
+    secret = "s3cr3t-DO-NOT-LEAK-91xy"
+    details = describe_mail_config({
+        "tenant_id": "tenant-12345678",
+        "client_id": "client-abcdefgh",
+        "client_secret": secret,
+        "redirect_uri": "https://example.streamlit.app/",
+        "sender_mailbox": APPROVED_SENDER_MAILBOX,
+        "workspace_id": "consede",
+    })
+    rendered = repr(details)
+    assert secret not in rendered
+    assert "DO-NOT-LEAK" not in rendered
+    assert "91xy" not in rendered
+    assert details["secret_length"] == len(secret)
+    assert details["client_id_last4"] == "efgh"
+    assert details["tenant_id_last4"] == "5678"
+
+
+def test_describe_mail_config_detects_guid_secret_id_but_not_value():
+    from mailing_service import describe_mail_config
+
+    base = {"tenant_id": "tenant", "client_id": "client"}
+    secret_id = "12345678-1234-abcd-9876-1234567890ab"
+    value = "N8Q~p2vLx7K4mR9sT1wY3zA5bC6dE0fG"
+    assert describe_mail_config({**base, "client_secret": secret_id})[
+        "secret_looks_like_guid"
+    ] is True
+    assert describe_mail_config({**base, "client_secret": value})[
+        "secret_looks_like_guid"
+    ] is False
+
+
+def test_verify_app_credentials_maps_invalid_client_without_returning_token():
+    from unittest.mock import patch
+    from mailing_service import verify_app_credentials
+
+    class FakeApp:
+        def acquire_token_for_client(self, scopes):
+            assert scopes == ["https://graph.microsoft.com/.default"]
+            return {
+                "access_token": "THIS_TOKEN_MUST_NEVER_ESCAPE",
+                "error": "invalid_client",
+                "error_description": "AADSTS7000215: invalid secret value",
+            }
+
+    with patch("mailing_service._client", return_value=FakeApp()):
+        result = verify_app_credentials({
+            "tenant_id": "tenant", "client_id": "client", "client_secret": "secret"
+        })
+
+    assert result == {
+        "ok": False,
+        "aadsts": "AADSTS7000215",
+        "error": result["error"],
+    }
+    assert "THIS_TOKEN_MUST_NEVER_ESCAPE" not in repr(result)
+    assert "AADSTS7000215" in result["error"]
+
+
+def test_verify_app_credentials_success_discards_token():
+    from unittest.mock import patch
+    from mailing_service import verify_app_credentials
+
+    class FakeApp:
+        def acquire_token_for_client(self, scopes):
+            return {"access_token": "TOKEN_NOT_RETURNED"}
+
+    with patch("mailing_service._client", return_value=FakeApp()):
+        result = verify_app_credentials({
+            "tenant_id": "tenant", "client_id": "client", "client_secret": "secret"
+        })
+
+    assert result == {"ok": True, "aadsts": None, "error": ""}
+    assert "TOKEN_NOT_RETURNED" not in repr(result)
+
+
+def test_complete_mail_sign_in_sanitizes_aadsts_description():
+    from unittest.mock import patch
+    from mailing_service import complete_mail_sign_in
+
+    class FakeApp:
+        def acquire_token_by_auth_code_flow(self, flow, auth_response):
+            return {
+                "error": "invalid_client",
+                "error_description": (
+                    "AADSTS7000215: invalid secret value "
+                    "SECRET_TEXT_MUST_NOT_BE_SHOWN"
+                ),
+            }
+
+    with patch("mailing_service._client", return_value=FakeApp()):
+        with pytest.raises(MailDeliveryError) as caught:
+            complete_mail_sign_in({}, {}, {}, new_token_cache())
+
+    assert "AADSTS7000215" in str(caught.value)
+    assert "SECRET_TEXT_MUST_NOT_BE_SHOWN" not in str(caught.value)
