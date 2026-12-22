@@ -3,7 +3,7 @@ from mailing_verification import verify_email_list
 
 def test_verifies_syntax_duplicate_and_mx_without_smtp():
     result = verify_email_list(
-        ["ana@example.com", "bad-address", "dup@example.com", "dup@example.com", "nomx@example.com"],
+        ["ana@example.com", "bad-address", "dup@example.com", "dup@example.com", "nomx.invalid"],
         resolver=lambda domain: ["mx.example"] if domain == "example.com" else [],
     )
     assert result[0]["result"] == "VALIDO"
