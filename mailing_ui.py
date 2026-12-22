@@ -18,7 +18,6 @@ from mailing_service import (
     read_mail_config,
     describe_mail_config,
     verify_app_credentials,
-    send_graph_mail,
     send_single_graph_mail,
 )
 from mailing_verification import verify_email_list
@@ -30,7 +29,6 @@ from mailing_store import (
     list_contacts,
     list_enrichment_records,
     list_public_emails,
-    mark_accepted,
     save_draft,
     upsert_contacts,
     upsert_enrichment_records,
