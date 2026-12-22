@@ -650,7 +650,9 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
 
         st.divider()
         st.markdown("**Cola y ejecución**")
-        if persistent_neon:\n            mark_interrupted_deliveries_for_review(workspace_id, sender)\n        deliveries = list_deliveries(workspace_id) if persistent_neon else []
+        if persistent_neon:
+            mark_interrupted_deliveries_for_review(workspace_id, sender)
+        deliveries = list_deliveries(workspace_id) if persistent_neon else []
         if deliveries:
             st.dataframe(pd.DataFrame(deliveries), use_container_width=True, hide_index=True)
             accepted_24h = count_sender_accepted_24h(workspace_id, sender) if persistent_neon else 0
