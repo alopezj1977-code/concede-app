@@ -462,13 +462,16 @@ def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, internal_tes
             name = str(c.get("contacto", "") or "").strip()
             company = str(c.get("empresa", "") or "").strip()
             body = personalize(str(draft.get("body", "")), name or alternates.get("nombre", ""), company or alternates.get("empresa", ""))
+            status = "PENDIENTE"
             if body is None:
-                raise ValueError("Datos de personalización incompletos para " + email)
-            footer = "[PRUEBA INTERNA CONCEDE · NO ES UNA COMUNICACIÓN COMERCIAL]" if internal_test else str(settings["legal_footer"]).strip()
-            body = body.rstrip() + "\n\n" + footer
+                body = ""
+                status = "OMITIDO_NO_APTO"
+            else:
+                footer = "[PRUEBA INTERNA CONCEDE · NO ES UNA COMUNICACIÓN COMERCIAL]" if internal_test else str(settings["legal_footer"]).strip()
+                body = body.rstrip() + "\n\n" + footer
             statement = """INSERT INTO mailing_deliveries(delivery_id,workspace_id,sender_mailbox,campaign_id,email,company,contact_name,subject,body,status,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,'PENDIENTE',?,?) ON CONFLICT(workspace_id,campaign_id,email) DO NOTHING"""
-            cur = con.execute(_sql(statement, postgres), (str(uuid.uuid4()),str(workspace_id),str(sender_mailbox).lower(),str(draft["id"]),email,str(c.get("empresa","")),str(c.get("contacto","")),str(draft.get("subject","")),body,now,now))
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,campaign_id,email) DO NOTHING"""
+            cur = con.execute(_sql(statement, postgres), (str(uuid.uuid4()),str(workspace_id),str(sender_mailbox).lower(),str(draft["id"]),email,str(c.get("empresa","")),str(c.get("contacto","")),str(draft.get("subject","")),body,status,now,now))
             inserted += max(cur.rowcount, 0)
     return inserted
 
