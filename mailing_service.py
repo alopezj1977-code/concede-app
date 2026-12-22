@@ -139,9 +139,10 @@ def verify_app_credentials(config):
             scopes=["https://graph.microsoft.com/.default"]
         ) or {}
         token = result.pop("access_token", None)
+        token_obtained = bool(token)
         # Deliberately discard the token; it is never persisted, logged or returned.
         del token
-        if result.get("error") or result.get("error_description") or not result.get("access_token"):
+        if result.get("error") or result.get("error_description") or not token_obtained:
             message = format_oauth_error(
                 result.get("error"), result.get("error_description")
             )
