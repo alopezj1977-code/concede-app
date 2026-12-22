@@ -99,6 +99,10 @@ MAILING_SCHEMA = (
         paused INTEGER NOT NULL DEFAULT 0, last_sent_at TEXT,\n        legal_footer TEXT NOT NULL DEFAULT '', legal_approved INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(workspace_id, sender_mailbox)
     )""",
+    """CREATE TABLE IF NOT EXISTS mailing_internal_test_allowlist (
+        workspace_id TEXT NOT NULL, sender_mailbox TEXT NOT NULL, email TEXT NOT NULL,
+        PRIMARY KEY(workspace_id, sender_mailbox, email)
+    )""",
     """CREATE TABLE IF NOT EXISTS mailing_email_checks (
         check_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
         check_type TEXT NOT NULL, result TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
@@ -558,3 +562,18 @@ def mark_interrupted_deliveries_for_review(workspace_id, sender_mailbox, db_path
             WHERE workspace_id=? AND sender_mailbox=? AND status='ENVIANDO'""", postgres),
             (_now(), str(workspace_id), str(sender_mailbox).lower()))
         return cur.rowcount
+
+
+def set_internal_test_allowlist(workspace_id, sender_mailbox, emails, db_path=None):
+    clean = sorted({str(x).strip().lower() for x in emails if str(x).strip()})
+    with _connect(db_path) as (con, postgres):
+        con.execute(_sql("DELETE FROM mailing_internal_test_allowlist WHERE workspace_id=? AND sender_mailbox=?", postgres), (str(workspace_id), str(sender_mailbox).lower()))
+        for email in clean:
+            con.execute(_sql("INSERT INTO mailing_internal_test_allowlist(workspace_id,sender_mailbox,email) VALUES(?,?,?)", postgres), (str(workspace_id), str(sender_mailbox).lower(), email))
+    return clean
+
+
+def get_internal_test_allowlist(workspace_id, sender_mailbox, db_path=None):
+    with _connect(db_path) as (con, postgres):
+        rows = con.execute(_sql("SELECT email FROM mailing_internal_test_allowlist WHERE workspace_id=? AND sender_mailbox=? ORDER BY email", postgres), (str(workspace_id), str(sender_mailbox).lower())).fetchall()
+    return [row["email"] for row in rows]
