@@ -584,10 +584,11 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                 interval_value = st.number_input("Pausa entre correos (segundos)", min_value=15, max_value=3600, value=max(15, int(settings["min_interval_seconds"])), step=5)
                 footer_value = st.text_area("Pie legal aprobado", value=settings.get("legal_footer", ""), height=120)
                 legal_ok = st.checkbox("Confirmo que el pie legal contiene los datos reales y fue revisado jurídicamente.", value=bool(settings.get("legal_approved", False)))
+                paused_value = st.checkbox("Pausar este buzón", value=bool(settings.get("paused", False)))
                 save_sender = st.form_submit_button("Guardar configuración del buzón")
             if save_sender:
                 try:
-                    set_sender_settings(workspace_id, sender, int(cap_value), int(interval_value), False, footer_value, legal_ok)
+                    set_sender_settings(workspace_id, sender, int(cap_value), int(interval_value), paused_value, footer_value, legal_ok)
                     st.success("Configuración del buzón guardada.")
                     st.rerun()
                 except Exception as exc:
