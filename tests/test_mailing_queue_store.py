@@ -40,8 +40,8 @@ def test_interrupted_inflight_delivery_moves_to_review_and_is_not_requeued(tmp_p
     db = tmp_path / "mailing.sqlite3"
     ensure_schema(db_path=db)
     set_sender_settings("consede","comercial2@consedesoluciones.com",50,15,False,"legal",True,db_path=db)
-    draft = {"id":"c2","subject":"S","body":"B","recipients":["a@example.com"]}
-    enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"a@example.com"}],db_path=db)
+    draft = {"id":"c2","subject":"S","body":"Hola {{nombre}} {{empresa}}","recipients":["a@example.com"]}
+    enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"a@example.com","contacto":"Ana","empresa":"Acme"}],db_path=db)
     item = next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db)
     assert mark_interrupted_deliveries_for_review("consede","comercial2@consedesoluciones.com",db_path=db) == 1
     assert list_deliveries("consede",db_path=db)[0]["status"] == "REVISAR"
