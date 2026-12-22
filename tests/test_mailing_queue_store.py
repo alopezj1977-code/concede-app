@@ -2,7 +2,7 @@ import pytest
 from mailing_store import (
     ensure_schema, set_sender_settings, get_sender_settings, enqueue_campaign,
     list_deliveries, next_pending_delivery, finish_delivery, count_sender_accepted_24h,
-    add_suppression, is_suppressed, mark_interrupted_deliveries_for_review, defer_delivery,
+    add_suppression, is_suppressed, mark_interrupted_deliveries_for_review, defer_delivery, set_internal_test_allowlist, get_internal_test_allowlist,
 )
 
 
@@ -61,3 +61,32 @@ def test_http_429_defer_returns_delivery_to_pending_with_retry_after(tmp_path, m
     row = list_deliveries("consede",db_path=db)[0]
     assert row["status"] == "PENDIENTE"
     assert row["error_detail"] == "Retry-After: 120"
+
+
+
+def test_internal_test_mode_only_queues_allowlisted_addresses_and_uses_test_footer(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede","comercial2@consedesoluciones.com",50,15,False,"",False,db_path=db)
+    set_internal_test_allowlist("consede","comercial2@consedesoluciones.com",["cesar@internal.example"],db_path=db)
+    assert get_internal_test_allowlist("consede","comercial2@consedesoluciones.com",db_path=db) == ["cesar@internal.example"]
+    draft = {"id":"internal-1","subject":"S","body":"Hola {{nombre}} {{empresa}}","recipients":["cesar@internal.example"],"alternates":{}}
+    inserted = enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"cesar@internal.example","contacto":"César","empresa":"CONCEDE"}],internal_test=True,db_path=db)
+    assert inserted == 1
+    item = next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db)
+    assert "[PRUEBA INTERNA CONCEDE" in item["body"]
+    with pytest.raises(ValueError, match="fuera de la lista"):
+        enqueue_campaign("consede","comercial2@consedesoluciones.com",{**draft,"id":"external-1","recipients":["externo@example.com"]},[],internal_test=True,db_path=db)
+
+
+def test_missing_personalization_is_marked_not_eligible(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede","comercial2@consedesoluciones.com",50,15,False,"Legal",True,db_path=db)
+    draft = {"id":"missing-1","subject":"S","body":"Hola {{nombre}} {{empresa}}","recipients":["a@example.com"],"alternates":{}}
+    enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"a@example.com"}],db_path=db)
+    row = list_deliveries("consede",db_path=db)[0]
+    assert row["status"] == "OMITIDO_NO_APTO"
+    assert next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db) is None
