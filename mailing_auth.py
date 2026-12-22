@@ -1,7 +1,6 @@
 """Delegated Microsoft 365 sign-in for CONCEDE Motor V3."""
 from __future__ import annotations
 
-from html import escape
 from urllib.parse import urlsplit, urlunsplit
 
 import streamlit as st
@@ -115,12 +114,12 @@ def render_mail_auth(config: dict[str, str]) -> str | None:
         return None
 
     st.warning("Conecta el buzón autorizado para habilitar el envío.")
-    st.markdown(
-        f'<a href="{escape(auth_url, quote=True)}" target="_top" '
-        'style="display:inline-block;padding:.7rem 1rem;background:#185abd;'
-        'color:white;border-radius:8px;text-decoration:none;font-weight:650">'
-        f'Conectar Microsoft 365 · {escape(APPROVED_SENDER_MAILBOX)}</a>',
-        unsafe_allow_html=True,
+    st.link_button(
+        f"Conectar Microsoft 365 · {APPROVED_SENDER_MAILBOX}",
+        auth_url,
+    )
+    st.caption(
+        "Se abrirá una pestaña nueva. Completa el inicio de sesión y continúa en esa pestaña."
     )
     st.caption("Autenticación delegada. No se usan permisos de aplicación.")
     return None
