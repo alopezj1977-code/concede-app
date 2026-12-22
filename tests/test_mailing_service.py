@@ -389,8 +389,8 @@ def test_complete_mail_sign_in_sanitizes_aadsts_description():
             }
 
     with patch("mailing_service._client", return_value=FakeApp()):
-        with pytest.raises(MailDeliveryError) as caught:
+        with unittest.TestCase().assertRaises(MailDeliveryError) as caught:
             complete_mail_sign_in({}, {}, {}, new_token_cache())
 
-    assert "AADSTS7000215" in str(caught.value)
-    assert "SECRET_TEXT_MUST_NOT_BE_SHOWN" not in str(caught.value)
+    assert "AADSTS7000215" in str(caught.exception)
+    assert "SECRET_TEXT_MUST_NOT_BE_SHOWN" not in str(caught.exception)
