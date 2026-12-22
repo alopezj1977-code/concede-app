@@ -441,9 +441,13 @@ def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, db_path=None
     by_email = {str(c.get("correo","")).strip().lower(): c for c in contacts}
     inserted = 0
     with _connect(db_path) as (con, postgres):
+        settings = con.execute(_sql("SELECT legal_footer, legal_approved FROM mailing_sender_settings WHERE workspace_id=? AND sender_mailbox=?", postgres), (str(workspace_id), str(sender_mailbox).lower())).fetchone()
+        if not settings or not settings["legal_approved"] or not str(settings["legal_footer"]).strip():
+            raise ValueError("El pie legal debe estar completo y aprobado antes de preparar la cola.")
         for email in dict.fromkeys(str(x).strip().lower() for x in draft.get("recipients", [])):
             c = by_email.get(email, {})
             body = str(draft.get("body","")).replace("{{nombre}}", str(c.get("contacto","")).strip() or "Hola").replace("{{empresa}}", str(c.get("empresa","")).strip() or "tu empresa")
+            body = body.rstrip() + "\\n\\n" + str(settings["legal_footer"]).strip()
             statement = """INSERT INTO mailing_deliveries(delivery_id,workspace_id,sender_mailbox,campaign_id,email,company,contact_name,subject,body,status,created_at,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,'PENDIENTE',?,?) ON CONFLICT(workspace_id,campaign_id,email) DO NOTHING"""
             cur = con.execute(_sql(statement, postgres), (str(uuid.uuid4()),str(workspace_id),str(sender_mailbox).lower(),str(draft["id"]),email,str(c.get("empresa","")),str(c.get("contacto","")),str(draft.get("subject","")),body,now,now))
