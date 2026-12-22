@@ -16,6 +16,16 @@ def remaining_daily_quota(cap, accepted_24h):
 
 
 def personalize(text, name="", company=""):
-    if not name or not company:
-        return None
-    return str(text).replace("{{nombre}}", str(name)).replace("{{empresa}}", str(company))
+    """Replace only the variables used by the template; unused fields are optional."""
+    body = str(text)
+    if "{{nombre}}" in body:
+        value = str(name or "").strip()
+        if not value:
+            return None
+        body = body.replace("{{nombre}}", value)
+    if "{{empresa}}" in body:
+        value = str(company or "").strip()
+        if not value:
+            return None
+        body = body.replace("{{empresa}}", value)
+    return body
