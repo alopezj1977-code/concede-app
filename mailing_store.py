@@ -73,7 +73,37 @@ MAILING_SCHEMA = (
         UNIQUE(workspace_id, denue_id, email)
     )""",
     """CREATE INDEX IF NOT EXISTS ix_mailing_public_emails_workspace
-       ON mailing_public_emails(workspace_id, company)""",
+       ON mailing_public_emails(workspace_id, company)""",,
+    """CREATE TABLE IF NOT EXISTS mailing_deliveries (
+        delivery_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+        sender_mailbox TEXT NOT NULL, campaign_id TEXT NOT NULL,
+        email TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
+        contact_name TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL,
+        body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDIENTE',
+        attempts INTEGER NOT NULL DEFAULT 0, graph_status INTEGER,
+        error_code TEXT NOT NULL DEFAULT '', error_detail TEXT NOT NULL DEFAULT '',
+        sent_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        UNIQUE(workspace_id, campaign_id, email)
+    )""",
+    """CREATE INDEX IF NOT EXISTS ix_mailing_deliveries_sender
+       ON mailing_deliveries(workspace_id, sender_mailbox, status, created_at)""",
+    """CREATE TABLE IF NOT EXISTS mailing_suppressions (
+        suppression_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+        email TEXT NOT NULL, reason TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, UNIQUE(workspace_id, email)
+    )""",
+    """CREATE TABLE IF NOT EXISTS mailing_sender_settings (
+        workspace_id TEXT NOT NULL, sender_mailbox TEXT NOT NULL,
+        daily_cap INTEGER NOT NULL DEFAULT 50,
+        min_interval_seconds INTEGER NOT NULL DEFAULT 15,
+        paused INTEGER NOT NULL DEFAULT 0, last_sent_at TEXT,
+        PRIMARY KEY(workspace_id, sender_mailbox)
+    )""",
+    """CREATE TABLE IF NOT EXISTS mailing_email_checks (
+        check_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
+        check_type TEXT NOT NULL, result TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+        checked_at TEXT NOT NULL, UNIQUE(workspace_id, email, check_type)
+    )"""
 )
 
 
@@ -384,3 +414,119 @@ def validate_campaign_recipients(workspace_id, recipients, db_path=None):
     allowed = [email for email in requested if email in eligible]
     blocked = [email for email in requested if email not in eligible]
     return allowed, blocked
+
+
+def get_sender_settings(workspace_id, sender_mailbox, db_path=None):
+    with _connect(db_path) as (con, postgres):
+        row = con.execute(_sql(
+            "SELECT daily_cap, min_interval_seconds, paused, last_sent_at FROM mailing_sender_settings WHERE workspace_id=? AND sender_mailbox=?",
+            postgres), (str(workspace_id), str(sender_mailbox).lower())).fetchone()
+    if not row:
+        return {"daily_cap": 50, "min_interval_seconds": 15, "paused": False, "last_sent_at": None}
+    return {"daily_cap": int(row["daily_cap"]), "min_interval_seconds": int(row["min_interval_seconds"]), "paused": bool(row["paused"]), "last_sent_at": row["last_sent_at"]}
+
+
+def set_sender_settings(workspace_id, sender_mailbox, daily_cap=50, min_interval_seconds=15, paused=False, db_path=None):
+    if int(daily_cap) < 1 or int(min_interval_seconds) < 1:
+        raise ValueError("El tope y el intervalo deben ser positivos.")
+    statement = """INSERT INTO mailing_sender_settings(workspace_id,sender_mailbox,daily_cap,min_interval_seconds,paused)
+    VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,sender_mailbox) DO UPDATE SET
+    daily_cap=excluded.daily_cap,min_interval_seconds=excluded.min_interval_seconds,paused=excluded.paused"""
+    with _connect(db_path) as (con, postgres):
+        con.execute(_sql(statement, postgres), (str(workspace_id), str(sender_mailbox).lower(), int(daily_cap), int(min_interval_seconds), int(bool(paused))))
+
+
+def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, db_path=None):
+    now = _now()
+    by_email = {str(c.get("correo","")).strip().lower(): c for c in contacts}
+    inserted = 0
+    with _connect(db_path) as (con, postgres):
+        for email in dict.fromkeys(str(x).strip().lower() for x in draft.get("recipients", [])):
+            c = by_email.get(email, {})
+            body = str(draft.get("body","")).replace("{{nombre}}", str(c.get("contacto","")).strip() or "Hola").replace("{{empresa}}", str(c.get("empresa","")).strip() or "tu empresa")
+            statement = """INSERT INTO mailing_deliveries(delivery_id,workspace_id,sender_mailbox,campaign_id,email,company,contact_name,subject,body,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,'PENDIENTE',?,?) ON CONFLICT(workspace_id,campaign_id,email) DO NOTHING"""
+            cur = con.execute(_sql(statement, postgres), (str(uuid.uuid4()),str(workspace_id),str(sender_mailbox).lower(),str(draft["id"]),email,str(c.get("empresa","")),str(c.get("contacto","")),str(draft.get("subject","")),body,now,now))
+            inserted += max(cur.rowcount, 0)
+    return inserted
+
+
+def list_deliveries(workspace_id, campaign_id=None, db_path=None):
+    query = "SELECT email AS correo, company AS empresa, contact_name AS contacto, status, attempts, graph_status, error_code, error_detail, sent_at FROM mailing_deliveries WHERE workspace_id=?"
+    params = [str(workspace_id)]
+    if campaign_id:
+        query += " AND campaign_id=?"; params.append(str(campaign_id))
+    query += " ORDER BY created_at,email"
+    with _connect(db_path) as (con, postgres):
+        rows = con.execute(_sql(query, postgres), tuple(params)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def count_sender_accepted_24h(workspace_id, sender_mailbox, db_path=None):
+    with _connect(db_path) as (con, postgres):
+        row = con.execute(_sql("""SELECT COUNT(*) AS total FROM mailing_deliveries
+            WHERE workspace_id=? AND sender_mailbox=? AND status='ACEPTADO'
+            AND sent_at >= ?""", postgres),
+            (str(workspace_id),str(sender_mailbox).lower(), (datetime.now(timezone.utc)-__import__('datetime').timedelta(hours=24)).isoformat())).fetchone()
+    return int(row["total"])
+
+
+def next_pending_delivery(workspace_id, sender_mailbox, db_path=None):
+    with _connect(db_path) as (con, postgres):
+        row = con.execute(_sql("""SELECT delivery_id,email,company,contact_name,subject,body FROM mailing_deliveries
+            WHERE workspace_id=? AND sender_mailbox=? AND status='PENDIENTE'
+            ORDER BY created_at,email LIMIT 1""", postgres), (str(workspace_id),str(sender_mailbox).lower())).fetchone()
+        if not row: return None
+        cur = con.execute(_sql("""UPDATE mailing_deliveries SET status='ENVIANDO',attempts=attempts+1,updated_at=?
+            WHERE delivery_id=? AND status='PENDIENTE'""", postgres), (_now(),row["delivery_id"]))
+        if cur.rowcount != 1: return None
+    return dict(row)
+
+
+def finish_delivery(workspace_id, delivery_id, status, graph_status=None, error_code="", error_detail="", db_path=None):
+    now = _now()
+    sent = now if status == "ACEPTADO" else None
+    with _connect(db_path) as (con, postgres):
+        con.execute(_sql("""UPDATE mailing_deliveries SET status=?,graph_status=?,error_code=?,error_detail=?,sent_at=COALESCE(?,sent_at),updated_at=?
+            WHERE workspace_id=? AND delivery_id=?""", postgres),
+            (status,graph_status,str(error_code)[:80],str(error_detail)[:500],sent,now,str(workspace_id),str(delivery_id)))
+
+
+def add_suppression(workspace_id, email, reason, source="", db_path=None):
+    allowed = {"BAJA_SOLICITADA","REBOTE_PERMANENTE","EXCLUSION_ADMINISTRATIVA"}
+    reason = str(reason).upper()
+    if reason not in allowed: raise ValueError("Motivo de baja no válido.")
+    statement = """INSERT INTO mailing_suppressions(suppression_id,workspace_id,email,reason,source,created_at)
+    VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,email) DO UPDATE SET reason=excluded.reason,source=excluded.source,created_at=excluded.created_at"""
+    with _connect(db_path) as (con, postgres):
+        con.execute(_sql(statement,postgres),(str(uuid.uuid4()),str(workspace_id),str(email).strip().lower(),reason,str(source),_now()))
+
+
+def list_suppressions(workspace_id, db_path=None):
+    with _connect(db_path) as (con, postgres):
+        rows=con.execute(_sql("SELECT email AS correo,reason,source,created_at FROM mailing_suppressions WHERE workspace_id=? ORDER BY created_at DESC",postgres),(str(workspace_id),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def is_suppressed(workspace_id,email,db_path=None):
+    with _connect(db_path) as (con,postgres):
+        row=con.execute(_sql("SELECT 1 FROM mailing_suppressions WHERE workspace_id=? AND email=?",postgres),(str(workspace_id),str(email).strip().lower())).fetchone()
+    return bool(row)
+
+
+def save_email_checks(workspace_id, checks, db_path=None):
+    now=_now()
+    statement="""INSERT INTO mailing_email_checks(check_id,workspace_id,email,check_type,result,source,checked_at)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,email,check_type) DO UPDATE SET result=excluded.result,source=excluded.source,checked_at=excluded.checked_at"""
+    with _connect(db_path) as (con,postgres):
+        for item in checks:
+            con.execute(_sql(statement,postgres),(str(uuid.uuid4()),str(workspace_id),item["email"].lower(),item["check_type"],item["result"],item.get("source",""),now))
+
+
+def verified_email_set(workspace_id, emails, db_path=None):
+    requested=[str(x).strip().lower() for x in emails]
+    if not requested:return set()
+    placeholders=",".join("?" for _ in requested)
+    with _connect(db_path) as (con,postgres):
+        rows=con.execute(_sql(f"SELECT email FROM mailing_email_checks WHERE workspace_id=? AND check_type='MX' AND result='VALIDO' AND email IN ({placeholders})",postgres),(str(workspace_id),*requested)).fetchall()
+    return {r["email"] for r in rows}
