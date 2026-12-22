@@ -62,10 +62,10 @@ class MailingServiceTests(unittest.TestCase):
     def test_cached_token_does_not_fall_back_to_old_mailbox(self):
         class FakeApp:
             def __init__(self):
-                self.requested_username = None
+                self.requested_usernames = []
 
             def get_accounts(self, username=None):
-                self.requested_username = username
+                self.requested_usernames.append(username)
                 return []
 
         fake_app = FakeApp()
@@ -75,9 +75,8 @@ class MailingServiceTests(unittest.TestCase):
 
         self.assertIsNone(token)
         self.assertEqual(
-            fake_app.requested_username,
-            None,
-            "La última consulta debe incluir la búsqueda general de cuentas en caché.",
+            fake_app.requested_usernames,
+            ["comercial2@consedesoluciones.com", None],
         )
 
     def test_send_checks_graph_identity_before_delivery(self):
