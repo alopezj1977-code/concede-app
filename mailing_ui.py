@@ -701,6 +701,9 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                             if not within_send_window():
                                 finish_delivery(workspace_id, item["delivery_id"], "PENDIENTE", None, "OUTSIDE_WINDOW", "Fuera de la ventana de envío.")
                                 break
+                            if not settings.get("legal_approved", False) and item["email"] not in get_internal_test_allowlist(workspace_id, sender):
+                                finish_delivery(workspace_id, item["delivery_id"], "OMITIDO_NO_APTO", None, "OUTSIDE_INTERNAL_ALLOWLIST", "Fuera de la lista de prueba interna autorizada.")
+                                continue
                             if is_suppressed(workspace_id, item["email"]):
                                 finish_delivery(workspace_id, item["delivery_id"], "OMITIDO_BAJA")
                                 continue
