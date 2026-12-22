@@ -43,6 +43,13 @@ MAILING_SCHEMA = (
         updated_at TEXT NOT NULL,
         accepted_at TEXT
     )""",
+    """CREATE TABLE IF NOT EXISTS mailing_campaign_alternates (
+        campaign_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        nombre TEXT NOT NULL DEFAULT '',
+        empresa TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(campaign_id, workspace_id)
+    )""",
     """CREATE INDEX IF NOT EXISTS ix_mailing_campaigns_workspace
        ON mailing_campaigns(workspace_id, status, updated_at)""",
     """CREATE TABLE IF NOT EXISTS mailing_enrichment (
@@ -354,6 +361,17 @@ def save_draft(workspace_id, draft, db_path=None):
                 "DRAFT", now, now,
             ),
         )
+        alternates = draft.get("alternates", {}) or {}
+        alternate_statement = """INSERT INTO mailing_campaign_alternates(
+            campaign_id, workspace_id, nombre, empresa
+        ) VALUES(?,?,?,?)
+        ON CONFLICT(campaign_id, workspace_id) DO UPDATE SET
+            nombre=excluded.nombre, empresa=excluded.empresa"""
+        con.execute(
+            _sql(alternate_statement, postgres),
+            (campaign_id, workspace, str(alternates.get("nombre", "") or "").strip(),
+             str(alternates.get("empresa", "") or "").strip()),
+        )
     return campaign_id
 
 
@@ -371,12 +389,25 @@ def get_latest_draft(workspace_id, db_path=None):
         ).fetchone()
     if not row:
         return None
+    with _connect(db_path) as (con, postgres):
+        alternate = con.execute(
+            _sql(
+                """SELECT nombre, empresa FROM mailing_campaign_alternates
+                   WHERE workspace_id=? AND campaign_id=?""",
+                postgres,
+            ),
+            (str(workspace_id), str(row["campaign_id"])),
+        ).fetchone()
     return {
         "id": row["campaign_id"],
         "name": row["campaign_name"],
         "subject": row["subject"],
         "body": row["body"],
         "recipients": json.loads(row["recipients_json"]),
+        "alternates": {
+            "nombre": str(alternate["nombre"] or "") if alternate else "",
+            "empresa": str(alternate["empresa"] or "") if alternate else "",
+        },
     }
 
 
@@ -441,7 +472,7 @@ def set_sender_settings(workspace_id, sender_mailbox, daily_cap=50, min_interval
         con.execute(_sql(statement, postgres), (str(workspace_id), str(sender_mailbox).lower(), int(daily_cap), int(min_interval_seconds), int(bool(paused)), str(legal_footer), int(bool(legal_approved))))
 
 
-def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, internal_test=False, db_path=None):
+def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, db_path=None, internal_test=False):
     now = _now()
     by_email = {str(c.get("correo","")).strip().lower(): c for c in contacts}
     inserted = 0
