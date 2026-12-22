@@ -606,8 +606,13 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
             st.dataframe(selected_rows[["empresa", "contacto", "correo", "fuente"]], use_container_width=True, hide_index=True)
             preview = selected_rows.head(3).copy()
             if not preview.empty:
+                from mailing_queue import personalize
                 preview["mensaje"] = preview.apply(
-                    lambda row: draft["body"].replace("{{nombre}}", str(row["contacto"]) or "Hola").replace("{{empresa}}", str(row["empresa"]) or "tu empresa"),
+                    lambda row: personalize(
+                        draft["body"],
+                        str(row.get("contacto") or "").strip() or (draft.get("alternates", {}) or {}).get("nombre", ""),
+                        str(row.get("empresa") or "").strip() or (draft.get("alternates", {}) or {}).get("empresa", ""),
+                    ) or "OMITIDO_NO_APTO · faltan datos de personalización",
                     axis=1,
                 )
                 st.markdown("**Vista previa personalizada**")
@@ -624,14 +629,23 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                         for x in checks
                     ])
                     bad = [x for x in checks if not x["valid"]]
+                    bad_emails = {x["email"] for x in bad}
                     suppressed = [e for e in draft["recipients"] if is_suppressed(workspace_id, e)]
                     allowed, blocked = validate_campaign_recipients(workspace_id, draft["recipients"])
-                    if bad or suppressed or blocked or len(allowed) != len(draft["recipients"]):
-                        st.error(f"Cola bloqueada: {len(bad)} inválidos/no verificados, {len(suppressed)} suprimidos y {len(blocked)} no aptos.")
+                    excluded = [(x["email"], x["reason"]) for x in bad]
+                    excluded += [(e, "SUPRIMIDO") for e in suppressed]
+                    excluded += [(e, "SIN AUTORIZACIÓN / NO APTO") for e in blocked]
+                    valid_emails = [e for e in allowed if e not in bad_emails and e not in suppressed]
+                    internal_test_mode = not bool(settings.get("legal_approved")) and bool(get_internal_test_allowlist(workspace_id, sender))
+                    if valid_emails:
+                        valid_draft = {**draft, "recipients": valid_emails}
+                        inserted = enqueue_campaign(workspace_id, sender, valid_draft, contacts_df.to_dict("records"), internal_test=internal_test_mode)
+                        st.success(f"Cola preparada: {inserted} destinatario(s) válido(s).")
                     else:
-                        internal_test_mode = not bool(settings.get("legal_approved")) and bool(get_internal_test_allowlist(workspace_id, sender))
-                        inserted = enqueue_campaign(workspace_id, sender, draft, contacts_df.to_dict("records"), internal_test=internal_test_mode)
-                        st.success(f"Verificación completada. {inserted} destinatario(s) incorporado(s) a la cola.")
+                        st.warning("No hay destinatarios válidos para encolar.")
+                    if excluded:
+                        st.markdown("**Destinatarios excluidos y motivo**")
+                        st.dataframe(pd.DataFrame(excluded, columns=["correo", "motivo"]), use_container_width=True, hide_index=True)
                 except Exception as exc:
                     st.error(f"No se pudo verificar o preparar la cola: {exc}")
         else:
