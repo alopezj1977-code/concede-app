@@ -419,21 +419,21 @@ def validate_campaign_recipients(workspace_id, recipients, db_path=None):
 def get_sender_settings(workspace_id, sender_mailbox, db_path=None):
     with _connect(db_path) as (con, postgres):
         row = con.execute(_sql(
-            "SELECT daily_cap, min_interval_seconds, paused, last_sent_at FROM mailing_sender_settings WHERE workspace_id=? AND sender_mailbox=?",
+            "SELECT daily_cap, min_interval_seconds, paused, last_sent_at, legal_footer, legal_approved FROM mailing_sender_settings WHERE workspace_id=? AND sender_mailbox=?",
             postgres), (str(workspace_id), str(sender_mailbox).lower())).fetchone()
     if not row:
-        return {"daily_cap": 50, "min_interval_seconds": 15, "paused": False, "last_sent_at": None}
-    return {"daily_cap": int(row["daily_cap"]), "min_interval_seconds": int(row["min_interval_seconds"]), "paused": bool(row["paused"]), "last_sent_at": row["last_sent_at"]}
+        return {"daily_cap": 50, "min_interval_seconds": 15, "paused": False, "last_sent_at": None, "legal_footer": "", "legal_approved": False}
+    return {"daily_cap": int(row["daily_cap"]), "min_interval_seconds": int(row["min_interval_seconds"]), "paused": bool(row["paused"]), "last_sent_at": row["last_sent_at"], "legal_footer": row["legal_footer"], "legal_approved": bool(row["legal_approved"])}
 
 
-def set_sender_settings(workspace_id, sender_mailbox, daily_cap=50, min_interval_seconds=15, paused=False, db_path=None):
+def set_sender_settings(workspace_id, sender_mailbox, daily_cap=50, min_interval_seconds=15, paused=False, legal_footer="", legal_approved=False, db_path=None):
     if int(daily_cap) < 1 or int(min_interval_seconds) < 1:
         raise ValueError("El tope y el intervalo deben ser positivos.")
     statement = """INSERT INTO mailing_sender_settings(workspace_id,sender_mailbox,daily_cap,min_interval_seconds,paused)
     VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,sender_mailbox) DO UPDATE SET
     daily_cap=excluded.daily_cap,min_interval_seconds=excluded.min_interval_seconds,paused=excluded.paused"""
     with _connect(db_path) as (con, postgres):
-        con.execute(_sql(statement, postgres), (str(workspace_id), str(sender_mailbox).lower(), int(daily_cap), int(min_interval_seconds), int(bool(paused))))
+        con.execute(_sql(statement, postgres), (str(workspace_id), str(sender_mailbox).lower(), int(daily_cap), int(min_interval_seconds), int(bool(paused)), str(legal_footer), int(bool(legal_approved))))
 
 
 def enqueue_campaign(workspace_id, sender_mailbox, draft, contacts, db_path=None):
