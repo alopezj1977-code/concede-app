@@ -127,15 +127,41 @@ def complete_mail_sign_in(config, flow, auth_response, cache):
 
 
 def get_cached_mail_token(config, cache):
+    """Find a silent token by verified Graph identity, not MSAL's username hint.
+
+    Entra UPN and Exchange mailbox address can differ. Try cached accounts, but
+    return a token only when Microsoft Graph confirms the approved mailbox.
+    """
     try:
         app = _client(config, cache)
         accounts = app.get_accounts(username=APPROVED_SENDER_MAILBOX)
         if not accounts:
-            return None
-        result = app.acquire_token_silent(GRAPH_SCOPES, account=accounts[0])
-        return result.get("access_token") if result else None
+            accounts = app.get_accounts()
+        for account in accounts:
+            result = app.acquire_token_silent(GRAPH_SCOPES, account=account)
+            token = result.get("access_token") if result else None
+            if not token:
+                continue
+            try:
+                mailbox = get_signed_in_mailbox(token)
+            except MailDeliveryError:
+                continue
+            if mailbox.casefold() == APPROVED_SENDER_MAILBOX.casefold():
+                return token
+        return None
     except Exception:
         return None
+
+
+def format_oauth_error(error: str, description: str = "") -> str:
+    """Return actionable OAuth diagnostics without echoing tokens or raw payloads."""
+    import re
+
+    code = (error or "Microsoft devolvió un error OAuth").strip()
+    aad_code = re.search(r"\\bAADSTS\\d+\\b", description or "", flags=re.IGNORECASE)
+    detail = f" Código: {aad_code.group(0)}." if aad_code else ""
+    safe_error = re.sub(r"[^A-Za-z0-9_. -]", "", code)[:80]
+    return f"Microsoft no completó la autenticación ({safe_error or 'error OAuth'}).{detail} Revisa el registro de inicio de sesión en Entra; no vuelvas a usar este enlace."
 
 
 def get_signed_in_mailbox(access_token, *, http=requests):
