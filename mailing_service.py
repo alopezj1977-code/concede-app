@@ -158,7 +158,7 @@ def format_oauth_error(error: str, description: str = "") -> str:
     import re
 
     code = (error or "Microsoft devolvió un error OAuth").strip()
-    aad_code = re.search(r"\\bAADSTS\\d+\\b", description or "", flags=re.IGNORECASE)
+    aad_code = re.search(r"\bAADSTS\d+\b", description or "", flags=re.IGNORECASE)
     detail = f" Código: {aad_code.group(0)}." if aad_code else ""
     safe_error = re.sub(r"[^A-Za-z0-9_. -]", "", code)[:80]
     return f"Microsoft no completó la autenticación ({safe_error or 'error OAuth'}).{detail} Revisa el registro de inicio de sesión en Entra; no vuelvas a usar este enlace."
