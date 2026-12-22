@@ -586,11 +586,14 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                 interval_value = st.number_input("Pausa entre correos (segundos)", min_value=15, max_value=3600, value=max(15, int(settings["min_interval_seconds"])), step=5)
                 footer_value = st.text_area("Pie legal aprobado", value=settings.get("legal_footer", ""), height=120)
                 legal_ok = st.checkbox("Confirmo que el pie legal contiene los datos reales y fue revisado jurídicamente.", value=bool(settings.get("legal_approved", False)))
+                internal_test_enabled = st.checkbox("Modo de prueba interna (solo destinatarios autorizados)", value=bool(get_internal_test_allowlist(workspace_id, sender)))
+                internal_test_recipients = st.text_area("Lista de correos internos autorizados por César (uno por línea)", value="\\n".join(get_internal_test_allowlist(workspace_id, sender)))
                 paused_value = st.checkbox("Pausar este buzón", value=bool(settings.get("paused", False)))
                 save_sender = st.form_submit_button("Guardar configuración del buzón")
             if save_sender:
                 try:
                     set_sender_settings(workspace_id, sender, int(cap_value), int(interval_value), paused_value, footer_value, legal_ok)
+                    set_internal_test_allowlist(workspace_id, sender, internal_test_recipients.splitlines() if internal_test_enabled else [])
                     st.success("Configuración del buzón guardada.")
                     st.rerun()
                 except Exception as exc:
@@ -626,7 +629,8 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                     if bad or suppressed or blocked or len(allowed) != len(draft["recipients"]):
                         st.error(f"Cola bloqueada: {len(bad)} inválidos/no verificados, {len(suppressed)} suprimidos y {len(blocked)} no aptos.")
                     else:
-                        inserted = enqueue_campaign(workspace_id, sender, draft, contacts_df.to_dict("records"))
+                        internal_test_mode = not bool(settings.get("legal_approved")) and bool(get_internal_test_allowlist(workspace_id, sender))
+                        inserted = enqueue_campaign(workspace_id, sender, draft, contacts_df.to_dict("records"), internal_test=internal_test_mode)
                         st.success(f"Verificación completada. {inserted} destinatario(s) incorporado(s) a la cola.")
                 except Exception as exc:
                     st.error(f"No se pudo verificar o preparar la cola: {exc}")
@@ -668,7 +672,7 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
             if st.button(
                 "Enviar lote de hoy", type="primary",
                 disabled=(not token or not persistent_neon or settings.get("paused", False)
-                          or not settings.get("legal_approved", False) or remaining <= 0
+                          or (not settings.get("legal_approved", False) and not get_internal_test_allowlist(workspace_id, sender)) or remaining <= 0
                           or not within_send_window()),
             ):
                 progress = st.progress(0)
