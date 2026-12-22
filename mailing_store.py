@@ -429,9 +429,10 @@ def get_sender_settings(workspace_id, sender_mailbox, db_path=None):
 def set_sender_settings(workspace_id, sender_mailbox, daily_cap=50, min_interval_seconds=15, paused=False, legal_footer="", legal_approved=False, db_path=None):
     if int(daily_cap) < 1 or int(min_interval_seconds) < 1:
         raise ValueError("El tope y el intervalo deben ser positivos.")
-    statement = """INSERT INTO mailing_sender_settings(workspace_id,sender_mailbox,daily_cap,min_interval_seconds,paused)
-    VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,sender_mailbox) DO UPDATE SET
-    daily_cap=excluded.daily_cap,min_interval_seconds=excluded.min_interval_seconds,paused=excluded.paused"""
+    statement = """INSERT INTO mailing_sender_settings(workspace_id,sender_mailbox,daily_cap,min_interval_seconds,paused,legal_footer,legal_approved)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,sender_mailbox) DO UPDATE SET
+    daily_cap=excluded.daily_cap,min_interval_seconds=excluded.min_interval_seconds,paused=excluded.paused,
+    legal_footer=excluded.legal_footer,legal_approved=excluded.legal_approved"""
     with _connect(db_path) as (con, postgres):
         con.execute(_sql(statement, postgres), (str(workspace_id), str(sender_mailbox).lower(), int(daily_cap), int(min_interval_seconds), int(bool(paused)), str(legal_footer), int(bool(legal_approved))))
 
