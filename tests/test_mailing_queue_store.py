@@ -2,7 +2,7 @@ import pytest
 from mailing_store import (
     ensure_schema, set_sender_settings, get_sender_settings, enqueue_campaign,
     list_deliveries, next_pending_delivery, finish_delivery, count_sender_accepted_24h,
-    add_suppression, is_suppressed,
+    add_suppression, is_suppressed, mark_interrupted_deliveries_for_review,
 )
 
 
@@ -32,3 +32,17 @@ def test_suppression_is_workspace_scoped(tmp_path, monkeypatch):
     add_suppression("consede","stop@example.com","BAJA_SOLICITADA","manual",db_path=db)
     assert is_suppressed("consede","stop@example.com",db_path=db)
     assert not is_suppressed("other","stop@example.com",db_path=db)
+
+
+
+def test_interrupted_inflight_delivery_moves_to_review_and_is_not_requeued(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede","comercial2@consedesoluciones.com",50,15,False,"legal",True,db_path=db)
+    draft = {"id":"c2","subject":"S","body":"B","recipients":["a@example.com"]}
+    enqueue_campaign("consede","comercial2@consedesoluciones.com",draft,[{"correo":"a@example.com"}],db_path=db)
+    item = next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db)
+    assert mark_interrupted_deliveries_for_review("consede","comercial2@consedesoluciones.com",db_path=db) == 1
+    assert list_deliveries("consede",db_path=db)[0]["status"] == "REVISAR"
+    assert next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db) is None
