@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
-import time
+from time import sleep
 
 import pandas as pd
 import streamlit as st
@@ -39,6 +39,8 @@ from mailing_store import (
     get_sender_settings, set_sender_settings, enqueue_campaign, list_deliveries,
     count_sender_accepted_24h, next_pending_delivery, finish_delivery,
     add_suppression, list_suppressions, is_suppressed, save_email_checks,
+    mark_interrupted_deliveries_for_review, defer_delivery,
+    set_internal_test_allowlist, get_internal_test_allowlist,
 )
 
 _TRUE = {"SI", "SÍ", "TRUE", "1", "AUTORIZADO", "YES", "Y"}
@@ -678,6 +680,9 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                         if not item:
                             break
                         try:
+                            if not within_send_window():
+                                finish_delivery(workspace_id, item["delivery_id"], "PENDIENTE", None, "OUTSIDE_WINDOW", "Fuera de la ventana de envío.")
+                                break
                             if is_suppressed(workspace_id, item["email"]):
                                 finish_delivery(workspace_id, item["delivery_id"], "OMITIDO_BAJA")
                                 continue
@@ -691,11 +696,12 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                             status.info(f"Aceptado por Microsoft: {sent} · {item['email']}")
                             progress.progress(min(1.0, sent / max(1, remaining)))
                             if sent < remaining:
-                                time.sleep(settings["min_interval_seconds"])
+                                sleep(settings["min_interval_seconds"])
                         except MailDeliveryError as exc:
                             message = str(exc)
                             if "HTTP 429" in message:
-                                finish_delivery(workspace_id, item["delivery_id"], "FALLIDO", 429, "RATE_LIMIT", message)
+                                retry_after = message.split("Retry-After:", 1)[-1].strip() if "Retry-After:" in message else "no indicado"
+                                defer_delivery(workspace_id, item["delivery_id"], "Retry-After: " + retry_after)
                             elif "HTTP 401" in message or "HTTP 403" in message:
                                 finish_delivery(workspace_id, item["delivery_id"], "FALLIDO", None, "AUTH_OR_POLICY", message)
                             else:
@@ -704,6 +710,6 @@ def render_mailing_ui(result_df=None, metrics=None, config=None):
                     st.success(f"Lote finalizado. Mensajes aceptados por Microsoft: {sent}.")
                 except Exception as exc:
                     st.error(f"El lote se detuvo por una incidencia: {exc}")
-            st.caption("Mantén esta pestaña abierta. Los resultados dudosos quedan en REVISAR y nunca se reenvían automáticamente.")
+            st.caption("Mantén esta pestaña abierta. Cualquier clic durante el lote puede interrumpirlo; los resultados dudosos quedan en REVISAR y nunca se reenvían automáticamente.")
         else:
             st.info("Todavía no hay destinatarios en la cola.")
