@@ -11,7 +11,9 @@ def test_remaining_daily_quota_never_negative():
 
 def test_personalize_replaces_contact_fields():
     assert personalize("Hola {{nombre}} de {{empresa}}", "Ana", "Acme") == "Hola Ana de Acme"
-    assert personalize("Hola", "", "Acme") is None
+    assert personalize("Hola", "", "Acme") == "Hola"
+    assert personalize("Hola {{nombre}}", "", "Acme") is None
+    assert personalize("Hola {{nombre}}", "Equipo", "") == "Hola Equipo"
 
 
 def test_send_window_is_weekdays_mexico_city():
