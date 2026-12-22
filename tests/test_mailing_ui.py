@@ -15,6 +15,7 @@ def test_approval_send_tab_renders_with_active_neon_queue(monkeypatch):
         "body": "Hola {{nombre}} de {{empresa}}",
         "recipients": ["ana@acme.example"], "alternates": {},
     }
+    script = "import mailing_ui\nmailing_ui.render_mailing_ui()"
     with patch.object(mailing_ui, "read_mail_config", return_value=({
         "workspace_id": "consede", "sender_mailbox": mailing_ui.APPROVED_SENDER_MAILBOX
     }, [])), patch.object(mailing_ui, "_initialize_store", return_value=(contacts, draft, True)), \
@@ -30,6 +31,6 @@ def test_approval_send_tab_renders_with_active_neon_queue(monkeypatch):
          patch.object(mailing_ui, "list_suppressions", return_value=[]), \
          patch.object(mailing_ui, "get_internal_test_allowlist", return_value=[]), \
          patch.object(mailing_ui, "render_mail_auth"):
-        at = AppTest.from_function(mailing_ui.render_mailing_ui).run()
+        at = AppTest.from_string(script).run()
     assert not at.exception
     assert any("Enviar lote de hoy" in button.label for button in at.button)
