@@ -394,3 +394,52 @@ def test_complete_mail_sign_in_sanitizes_aadsts_description():
 
     assert "AADSTS7000215" in str(caught.exception)
     assert "SECRET_TEXT_MUST_NOT_BE_SHOWN" not in str(caught.exception)
+
+
+def test_microsoft_365_auth_uses_native_link_button_with_login_url():
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+    from urllib.parse import urlsplit
+
+    import mailing_auth
+
+    auth_url = (
+        "https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize"
+        "?client_id=client&response_type=code"
+    )
+
+    class FakeQueryParams(dict):
+        def to_dict(self):
+            return dict(self)
+
+    fake_st = SimpleNamespace(
+        session_state={},
+        query_params=FakeQueryParams(),
+        warning=Mock(),
+        link_button=Mock(),
+        caption=Mock(),
+        error=Mock(),
+        success=Mock(),
+    )
+
+    with patch("mailing_auth.st", fake_st), \
+         patch("mailing_auth.new_token_cache", return_value=object()), \
+         patch("mailing_auth.get_cached_mail_token", return_value=None), \
+         patch("mailing_auth._redirect_uri", return_value="https://example.streamlit.app/"), \
+         patch("mailing_auth.start_mail_sign_in", return_value={"flow": "test"}), \
+         patch("mailing_auth.protect_mail_auth_flow", return_value=(auth_url, "protected-state")):
+        mailing_auth.render_mail_auth({
+            "tenant_id": "tenant",
+            "client_id": "client",
+            "client_secret": "test-secret",
+        })
+
+    fake_st.link_button.assert_called_once_with(
+        "Conectar Microsoft 365 · " + APPROVED_SENDER_MAILBOX,
+        auth_url,
+    )
+    assert urlsplit(fake_st.link_button.call_args.args[1]).hostname == "login.microsoftonline.com"
+    assert any(
+        "Se abrirá una pestaña nueva" in call.args[0]
+        for call in fake_st.caption.call_args_list
+    )
