@@ -90,3 +90,57 @@ def test_missing_personalization_is_marked_not_eligible(tmp_path, monkeypatch):
     row = list_deliveries("consede",db_path=db)[0]
     assert row["status"] == "OMITIDO_NO_APTO"
     assert next_pending_delivery("consede","comercial2@consedesoluciones.com",db_path=db) is None
+
+
+def test_template_without_variables_does_not_require_contact_name(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede", "comercial2@consedesoluciones.com", 50, 15, False, "Legal", True, db_path=db)
+    draft = {"id": "no-vars", "subject": "S", "body": "Mensaje general", "recipients": ["a@example.com"]}
+    enqueue_campaign(
+        "consede", "comercial2@consedesoluciones.com", draft,
+        [{"correo": "a@example.com", "empresa": "Acme", "contacto": ""}],
+        db_path=db,
+    )
+    row = list_deliveries("consede", campaign_id="no-vars", db_path=db)[0]
+    assert row["status"] == "PENDIENTE"
+    assert row["body"].startswith("Mensaje general")
+
+
+def test_template_name_variable_without_name_or_alternate_is_omitted(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede", "comercial2@consedesoluciones.com", 50, 15, False, "Legal", True, db_path=db)
+    draft = {"id": "name-required", "subject": "S", "body": "Hola {{nombre}}", "recipients": ["a@example.com"]}
+    enqueue_campaign(
+        "consede", "comercial2@consedesoluciones.com", draft,
+        [{"correo": "a@example.com", "empresa": "Acme", "contacto": ""}],
+        db_path=db,
+    )
+    row = list_deliveries("consede", campaign_id="name-required", db_path=db)[0]
+    assert row["status"] == "OMITIDO_NO_APTO"
+
+
+def test_template_name_variable_uses_persisted_alternate(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db = tmp_path / "mailing.sqlite3"
+    ensure_schema(db_path=db)
+    set_sender_settings("consede", "comercial2@consedesoluciones.com", 50, 15, False, "Legal", True, db_path=db)
+    draft = {
+        "id": "name-alternate", "subject": "S", "body": "Hola {{nombre}}",
+        "recipients": ["a@example.com"], "alternates": {"nombre": "equipo de compras", "empresa": ""},
+    }
+    from mailing_store import save_draft, get_latest_draft
+    save_draft("consede", draft, db_path=db)
+    loaded = get_latest_draft("consede", db_path=db)
+    assert loaded["alternates"]["nombre"] == "equipo de compras"
+    enqueue_campaign(
+        "consede", "comercial2@consedesoluciones.com", loaded,
+        [{"correo": "a@example.com", "empresa": "Acme", "contacto": ""}],
+        db_path=db,
+    )
+    row = list_deliveries("consede", campaign_id="name-alternate", db_path=db)[0]
+    assert row["status"] == "PENDIENTE"
+    assert "Hola equipo de compras" in row["body"]
