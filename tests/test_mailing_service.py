@@ -443,3 +443,22 @@ def test_microsoft_365_auth_uses_native_link_button_with_login_url():
         "Se abrirá una pestaña nueva" in call.args[0]
         for call in fake_st.caption.call_args_list
     )
+
+
+
+def test_single_send_uses_one_to_recipient_and_never_bcc():
+    graph = FakeGraph()
+    from mailing_service import send_single_graph_mail
+    result = send_single_graph_mail(
+        {
+            "tenant_id": "tenant", "client_id": "client",
+            "client_secret": "not-a-real-secret",
+            "sender_mailbox": APPROVED_SENDER_MAILBOX,
+        },
+        "buyer@example.com", "Subject", "Body",
+        access_token="token", http=graph,
+    )
+    assert result == {"accepted": True, "recipient": "buyer@example.com", "http_status": 202}
+    payload = graph.post_calls[0][1]["json"]["message"]
+    assert payload["toRecipients"][0]["emailAddress"]["address"] == "buyer@example.com"
+    assert "bccRecipients" not in payload
