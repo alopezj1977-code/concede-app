@@ -535,3 +535,16 @@ def verified_email_set(workspace_id, emails, db_path=None):
     with _connect(db_path) as (con,postgres):
         rows=con.execute(_sql(f"SELECT email FROM mailing_email_checks WHERE workspace_id=? AND check_type='MX' AND result='VALIDO' AND email IN ({placeholders})",postgres),(str(workspace_id),*requested)).fetchall()
     return {r["email"] for r in rows}
+
+
+
+def mark_interrupted_deliveries_for_review(workspace_id, sender_mailbox, db_path=None):
+    """Never retry an in-flight row left behind by an interrupted Streamlit session."""
+    with _connect(db_path) as (con, postgres):
+        cur = con.execute(_sql("""UPDATE mailing_deliveries
+            SET status='REVISAR', error_code='INTERRUPTED',
+                error_detail='La sesión se interrumpió durante el envío; conciliar manualmente contra Elementos enviados.',
+                updated_at=?
+            WHERE workspace_id=? AND sender_mailbox=? AND status='ENVIANDO'""", postgres),
+            (_now(), str(workspace_id), str(sender_mailbox).lower()))
+        return cur.rowcount
