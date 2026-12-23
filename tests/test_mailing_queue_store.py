@@ -1,3 +1,4 @@
+import sqlite3
 import pytest
 from mailing_store import (
     ensure_schema, set_sender_settings, get_sender_settings, enqueue_campaign,
@@ -105,7 +106,11 @@ def test_template_without_variables_does_not_require_contact_name(tmp_path, monk
     )
     row = list_deliveries("consede", campaign_id="no-vars", db_path=db)[0]
     assert row["status"] == "PENDIENTE"
-    assert row["body"].startswith("Mensaje general")
+    with sqlite3.connect(db) as con:
+        body = con.execute(
+            "SELECT body FROM mailing_deliveries WHERE campaign_id=?", ("no-vars",)
+        ).fetchone()[0]
+    assert body.startswith("Mensaje general")
 
 
 def test_template_name_variable_without_name_or_alternate_is_omitted(tmp_path, monkeypatch):
@@ -143,4 +148,8 @@ def test_template_name_variable_uses_persisted_alternate(tmp_path, monkeypatch):
     )
     row = list_deliveries("consede", campaign_id="name-alternate", db_path=db)[0]
     assert row["status"] == "PENDIENTE"
-    assert "Hola equipo de compras" in row["body"]
+    with sqlite3.connect(db) as con:
+        body = con.execute(
+            "SELECT body FROM mailing_deliveries WHERE campaign_id=?", ("name-alternate",)
+        ).fetchone()[0]
+    assert "Hola equipo de compras" in body
