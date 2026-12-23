@@ -311,3 +311,44 @@ def send_graph_mail(config, recipients, subject, body, *, access_token, http=req
             "El correo no se marcó como enviado."
         )
     return {"accepted": True, "recipient_count": len(clean), "http_status": 202}
+
+
+
+def send_single_graph_mail(config, recipient, subject, body, *, access_token, http=requests):
+    """Send one personalized message to exactly one recipient through the verified mailbox."""
+    email = str(recipient or "").strip().lower()
+    if not email or not subject.strip() or not body.strip():
+        raise MailDeliveryError("Destinatario, asunto y mensaje son obligatorios.")
+    if config.get("sender_mailbox", "").casefold() != APPROVED_SENDER_MAILBOX.casefold():
+        raise MailDeliveryError(f"El remitente debe ser {APPROVED_SENDER_MAILBOX}.")
+    if not access_token:
+        raise MailDeliveryError("Primero conecta Microsoft 365 con comercial2@consedesoluciones.com.")
+    mailbox = get_signed_in_mailbox(access_token, http=http)
+    if mailbox.casefold() != APPROVED_SENDER_MAILBOX.casefold():
+        raise MailDeliveryError(
+            f"La sesión pertenece a {mailbox}; el envío solo está autorizado desde {APPROVED_SENDER_MAILBOX}."
+        )
+    try:
+        response = http.post(
+            "https://graph.microsoft.com/v1.0/me/sendMail",
+            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+            json={
+                "message": {
+                    "subject": subject.strip(),
+                    "body": {"contentType": "Text", "content": body.strip()},
+                    "toRecipients": [{"emailAddress": {"address": email}}],
+                },
+                "saveToSentItems": True,
+            },
+            timeout=20,
+        )
+    except requests.RequestException as exc:
+        raise MailDeliveryError("Resultado incierto al conectar con Microsoft Graph; requiere revisión manual.") from exc
+    if response.status_code == 429:
+        retry_after = response.headers.get("Retry-After", "")
+        raise MailDeliveryError(f"Microsoft Graph limitó el envío (HTTP 429). Retry-After: {retry_after or 'no indicado'}.")
+    if response.status_code in (401, 403):
+        raise MailDeliveryError(f"Microsoft Graph detuvo el envío (HTTP {response.status_code}); revisa la sesión y permisos.")
+    if response.status_code != 202:
+        raise MailDeliveryError(f"Microsoft Graph rechazó el envío (HTTP {response.status_code}).")
+    return {"accepted": True, "recipient": email, "http_status": 202}

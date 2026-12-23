@@ -47,6 +47,7 @@ def test_campaign_draft_lifecycle_is_workspace_scoped(tmp_path):
         "subject": "Asunto de prueba",
         "body": "Mensaje de prueba",
         "recipients": ["contacto@example.com"],
+        "alternates": {"nombre": "", "empresa": ""},
     }
 
     assert save_draft("workspace-a", draft, db_path=db) == "campaign-001"
